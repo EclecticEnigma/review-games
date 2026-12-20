@@ -634,6 +634,7 @@ world.onUpdate((dt, t) => {
   if (state === 'play') {
     if (input.pressed('KeyQ')) fireSide(1);
     if (input.pressed('KeyE')) fireSide(-1);
+    if (input.pressed('Space')) { const L = !!targetFor(1) && cdL <= 0, R = !!targetFor(-1) && cdR <= 0; fireSide(L || !R && cdL <= 0 ? 1 : -1); } // fires the side that has a ship to hit
     if (input.pressed('KeyR')) { /* handled by keydown listener */ }
     $('fireL').classList.toggle('glow', !!targetFor(1) && cdL <= 0); $('fireR').classList.toggle('glow', !!targetFor(-1) && cdR <= 0);
     if (ammo <= 0 && !special && !asking && pending.length === 0) { autoT += dt; if (autoT > 1.2) { autoT = 0; toast('Out of cannonballs!', { size: 'small', color: '#ffb3b3' }); reload(); } } else autoT = 0;
@@ -709,7 +710,7 @@ async function boot() {
     pickers: [{ game: 'pirate', slot: 'ship', label: 'Choose your ship (looks only)', options: SHIPS.map(([id, name]) => ({ id, name, img: () => thumb('pirate-kit', id, { yaw: 2.2, pitch: 0.35, dist: 1.7 }) })) }],
     title: 'Cannon Cove', tagline: 'Sink the pirate fleet. Answer to reload!', music: 'battle', color: '#ff9f5d',
     howto: ['Sail your galleon and fire <b>broadsides</b> at enemy ships', 'When you run low, <b>RELOAD</b>: answer right for full ammo + a <b>special shot</b> (chain, fire, triple)', 'Sail into <b>chests</b> and <b>barrels</b> for gold and repairs', 'Survive 5 waves, then sink the <b>Ghost Ship</b>'],
-    controls: ['<b>W S / ↑ ↓</b> sail · <b>A D / ← →</b> steer', '<b>Q</b> fire left · <b>E</b> fire right', '<b>R</b> reload (question) · <b>1-4</b> answer', 'Or click the on-screen buttons'],
+    controls: ['<b>W S / ↑ ↓</b> sail · <b>A D / ← →</b> steer', '<b>Space</b> fire at the nearest ship · <b>Q / E</b> fire left / right', '<b>R</b> reload (question) · <b>1-4</b> answer', 'Or click the on-screen buttons'],
   });
   if (picked.ship !== shipId) {
     // Same stats, new hull: swap the model inside the tilt group, sized and sunk like makeShip does.

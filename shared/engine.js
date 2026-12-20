@@ -332,9 +332,14 @@ export function animate(obj, clipName) {
   const list = obj.userData.animations ?? [], want = clipName.toLowerCase();
   const clip = list.find(c => c.name.toLowerCase() === want) ?? list.find(c => c.name.toLowerCase().includes(want));
   if (!clip) return { mixer, action: null };
-  const action = mixer.clipAction(clip);
-  mixer.stopAllAction();
-  action.reset().fadeIn(0.15).play();
+  const action = mixer.clipAction(clip), prev = obj.userData.action;
+  // One-shot clips (jump, die) hold their last pose; looping restarted the jump mid-air.
+  if (/^(jump|die)/.test(clip.name.toLowerCase())) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+  // Cross-fade from the clip that is playing: stopping it first snaps the model to its rest pose for a frame.
+  if (prev && prev !== action) { action.reset().play(); prev.crossFadeTo(action, 0.15, false); }
+  else if (prev) action.reset().play(); // same clip again: restart it, as before
+  else action.reset().fadeIn(0.15).play();
+  obj.userData.action = action;
   return { mixer, action };
 }
 

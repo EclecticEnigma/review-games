@@ -10,7 +10,7 @@ const MAX = 34;          // top speed (units/s)
 
 const world = createWorld({ sky: [0x2f6fd6, 0xcfeaff], fog: [0xcfeaff, 120, 420], shadowSize: 60 });
 const { scene, camera } = world;
-const input = createInput({ buttons: [{ label: 'DRIFT', code: 'Space' }, { label: 'ITEM', code: 'KeyE' }] });
+const input = createInput({ buttons: [{ label: 'ITEM', code: 'Space' }, { label: 'DRIFT', code: 'ShiftLeft' }] });
 const fx = createParticles(world, 1500);
 const quiz = createQuiz(world);
 
@@ -194,7 +194,7 @@ function giveItem(r) {
   // racers in the back get better items
   const place = ranking().indexOf(r);
   r.item = place >= 3 && Math.random() < 0.5 ? ITEMS[1] : pick(bag);
-  if (!r.ai) { itemEl.innerHTML = `<span>${r.item.name} · E</span>`; itemEl.classList.add('show'); }
+  if (!r.ai) { itemEl.innerHTML = `<span>${r.item.name} · Space</span>`; itemEl.classList.add('show'); }
 }
 function useItem(r) {
   const it = r.item; if (!it) return; r.item = null;
@@ -246,8 +246,8 @@ function updatePlayer(r, dt) {
   else r.speed -= 8 * dt;
   r.speed = clamp(r.speed, -10, top + (r.speed > top ? (r.speed - top) * 0.9 : 0));
   if (r.speed > top) r.speed = damp(r.speed, top, 2, dt);
-  // drift: hold Space while turning for a tighter turn; release for a spark boost
-  const drifting = input.down('Space') && Math.abs(a.x) > 0.2 && r.speed > 14;
+  // drift: hold Shift while turning for a tighter turn; release for a spark boost
+  const drifting = (input.down('ShiftLeft') || input.down('ShiftRight')) && Math.abs(a.x) > 0.2 && r.speed > 14;
   if (drifting) { r.drift = r.drift || Math.sign(a.x); r.driftCharge += dt; }
   else if (r.drift) { if (r.driftCharge > 0.8) { r.boost = Math.max(r.boost, r.driftCharge > 1.8 ? 1.3 : 0.7); sfx('boost'); } r.drift = 0; r.driftCharge = 0; }
   const steer = (r.drift ? r.drift * 0.6 + a.x * 0.6 : a.x) * clamp(r.speed / 12, -1, 1);
@@ -258,7 +258,7 @@ function updatePlayer(r, dt) {
   // soft wall far off track
   const ni = nearestIdx(r), lat = tmp.copy(r.pos).sub(pts[ni]).dot(nrms[ni]);
   if (Math.abs(lat) > W / 2 + 14) { r.pos.addScaledVector(nrms[ni], -Math.sign(lat) * (Math.abs(lat) - (W / 2 + 14))); r.speed *= 0.95; }
-  if (input.pressed('KeyE') || input.pressed('Enter')) useItem(r);
+  if (input.pressed('Space') || input.pressed('KeyE') || input.pressed('Enter')) useItem(r); // Space is the action key in every game; E still works
   if (r.drift && r.driftCharge > 0.8) fx.burst(r.pos.clone().addScaledVector(fwd.set(Math.sin(r.heading), 0, Math.cos(r.heading)), -1.6).setY(0.3), { color: r.driftCharge > 1.8 ? 0xff5cf0 : 0x4dc3ff, count: 2, speed: 3, size: 0.25, life: 0.3 });
   r.kart.rotation.z = damp(r.kart.rotation.z, -steer * 0.12, 8, dt);
   r.kart.rotation.y = damp(r.kart.rotation.y, r.drift ? r.drift * -0.35 : 0, 6, dt);
@@ -405,7 +405,7 @@ const picked = await showIntro({
   ],
   title: 'Turbo Track', tagline: 'Race 3 laps. Smash ? boxes. Answer right to power up.', music: 'race', color: '#ffb020',
   howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', 'Turbo, Mega Turbo, Shield, Star', 'Finish first after ' + LAPS + ' laps'],
-  controls: ['<b>W/↑</b> gas · <b>S/↓</b> brake', '<b>A D / ← →</b> steer', '<b>Space</b> drift, release to boost', '<b>E</b> use item · <b>1-4</b> answer'],
+  controls: ['<b>W/↑</b> gas · <b>S/↓</b> brake', '<b>A D / ← →</b> steer', '<b>Space</b> use item (turbo!) · <b>1-4</b> answer', '<b>Shift</b> drift, release to boost'],
 });
 if (picked.kart !== KARTS[0] || picked.driver !== DRIVERS[0]) {
   KARTS[0] = picked.kart; DRIVERS[0] = picked.driver;

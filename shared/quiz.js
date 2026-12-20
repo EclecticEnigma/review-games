@@ -1,6 +1,6 @@
 // Question bank + all shared screens: intro card, question pop-up, in-world prompt banner, HUD, results.
 import sample from './sample-questions.js';
-import { sfx, unlockAudio, music, setMuted, isMuted } from './audio.js';
+import { sfx, unlockAudio, music, setMuted, isMuted, GENRES, getGenre, setGenre, genreName } from './audio.js';
 import { el, GFX, GFX_KEY } from './engine.js';
 
 const css = document.createElement('link');
@@ -119,6 +119,7 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       <div><h3>Controls</h3><ul>${controls.map(h => `<li>${h}</li>`).join('')}</ul></div></div>
       <div class="rg-picks"></div>
       <div class="rg-gfx">Graphics: ${GFX.map(([n, name]) => `<button type="button" data-n="${n}">${name}</button>`).join('')}</div>
+      <div class="rg-gfx rg-music">Music: ${GENRES.map(([id, name]) => `<button type="button" data-g="${id}">${name}</button>`).join('')}</div>
       <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div>
       <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div>`;
     document.body.append(ov);
@@ -152,6 +153,14 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       dispatchEvent(new CustomEvent('rg-gfx', { detail: cur }));
     });
     markGfx();
+    // Music: a click saves the genre for every game and plays a preview.
+    const musBtns = [...ov.querySelectorAll('.rg-music button')];
+    const markMus = () => musBtns.forEach(b => b.classList.toggle('on', b.dataset.g === getGenre()));
+    musBtns.forEach(b => b.onclick = () => {
+      unlockAudio(); setGenre(b.dataset.g); b.blur(); markMus();
+      if (style) music.start(style);
+    });
+    markMus();
     const go = () => { unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(choice); };
     const onKey = e => { if (e.code === 'Enter' || e.code === 'Space') go(); };
     ov.querySelector('.go').onclick = go; addEventListener('keydown', onKey);
@@ -200,7 +209,14 @@ function addTopBar() {
   const f = el('button', 'rg-icon'); f.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'; f.title = 'Full screen';
   f.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
   const h = el('a', 'rg-icon'); h.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>'; h.href = '../../index.html'; h.title = 'All games';
-  bar.append(m, f, h); document.body.append(bar);
+  const mu = el('button', 'rg-icon'); mu.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>';
+  const muTitle = () => { mu.title = `Music: ${genreName()} (click to change)`; mu.setAttribute('aria-label', mu.title); };
+  mu.onclick = () => {
+    const i = GENRES.findIndex(([id]) => id === getGenre()), g = GENRES[(i + 1) % GENRES.length][0];
+    setGenre(g); muTitle(); toast(`Music: ${genreName()}`, { size: 'small', ms: 900 }); // setGenre restarts music that is playing
+  };
+  muTitle();
+  bar.append(m, mu, f, h); document.body.append(bar);
 }
 
 /** 3-2-1-GO countdown. await countdown() */

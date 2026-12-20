@@ -60,7 +60,7 @@ const GAMES = [
 const grid = document.getElementById('grid');
 for (const [slug, name, tag, desc, grad, size] of GAMES) {
   const a = document.createElement('a');
-  a.className = 'card' + (size ? ' ' + size : ''); a.href = `games/${slug}/index.html`;
+  a.className = 'card' + (size ? ' ' + size : ''); a.href = `games/${slug}/index.html`; a.target = '_blank'; a.rel = 'noopener'; // games open in their own tab; this list stays open
   a.style.setProperty('--bg', `linear-gradient(135deg, ${grad})`);
   a.innerHTML = `<img src="assets/thumbs/${slug}.jpg" alt="" onerror="this.remove()"><div class="shade"></div><div class="tag">${tag}</div><div class="txt"><h2>${name}</h2><p>${desc}</p></div>`;
   grid.append(a);

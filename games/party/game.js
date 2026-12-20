@@ -2,7 +2,7 @@
 // buy gems, play a minigame after every round. Most gems at the end wins.
 import { THREE, createWorld, model, fit, animate, createParticles, textTexture, damp, rand, pick, el, shake, shakeUpdate } from '../../shared/engine.js';
 import { createQuiz, loadSet, toast, countdown, wait, esc } from '../../shared/quiz.js';
-import { sfx, music, setMuted, isMuted, unlockAudio } from '../../shared/audio.js';
+import { sfx, music, setMuted, isMuted, unlockAudio, GENRES, getGenre, setGenre, genreName } from '../../shared/audio.js';
 import sample from '../../shared/sample-questions.js';
 import { BOARDS, TILES, LF, TILE_TOP, buildBoard, dressArena, walkTexture, stepsTo, recolor } from './boards.js';
 import { MINIGAMES } from './minigames.js';
@@ -968,6 +968,8 @@ function storeSet(s) {
 function topBar() {
   const snd = () => isMuted() ? 'Sound off' : 'Sound on';
   $('sndbtn').textContent = snd(); $('sndbtn').onclick = () => { setMuted(!isMuted()); $('sndbtn').textContent = snd(); };
+  const mus = () => { $('musbtn').textContent = `Music: ${genreName()}`; };
+  mus(); $('musbtn').onclick = () => { unlockAudio(); const i = GENRES.findIndex(([id]) => id === getGenre()); setGenre(GENRES[(i + 1) % GENRES.length][0]); mus(); };
   $('fsbtn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
   $('mapbtn').onclick = () => S.B && toggleMap();
   $('tilesbtn').onclick = () => showLegend();

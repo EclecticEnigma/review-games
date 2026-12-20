@@ -349,7 +349,7 @@ function updatePlayer(dt, t) {
     P.vel.y = 12.5; P.airJumped = true; P.buffer = 0; P.jumping = true; squash(0.75, 1.35); sfx('jump');
     for (let i = 0; i < 24; i++) { const a2 = i / 24 * 6.283; fx.burst(P.pos.clone().add(new V3(Math.cos(a2) * 0.8, 0.2, Math.sin(a2) * 0.8)), { color: 0xb366ff, count: 1, speed: 0.6, size: 0.3, life: 0.5, gravity: 0 }); }
   }
-  if (P.jumping && P.vel.y > 0 && !input.down('Space')) { P.vel.y *= 0.5; P.jumping = false; }
+  if (P.jumping && P.vel.y > 0 && !input.down('Space')) P.vel.y -= G * 1.6 * dt; // short hop: extra gravity, not an instant speed cut
   if (P.vel.y <= 0) P.jumping = false;
 
   // gravity (feather fall caps descent)
@@ -520,14 +520,15 @@ function initMeter() {
 }
 function markMeter() { markers.forEach((m, i) => m.classList.toggle('done', gates[i].done)); }
 const camV = new V3();
-let windT = 0;
+let windT = 0, lookUp = 0;
 function updateCamera(dt, t) {
   camTarget.x = damp(camTarget.x, P.pos.x, 14, dt); camTarget.z = damp(camTarget.z, P.pos.z, 14, dt);
   camTarget.y = damp(camTarget.y, P.pos.y + 1.5, P.grounded ? 6 : 3.5, dt);
   const dist = 9.5, hpos = Math.cos(pitch) * dist;
   camV.set(camTarget.x + Math.sin(yawS) * hpos, camTarget.y + Math.sin(pitch) * dist, camTarget.z + Math.cos(yawS) * hpos);
   camera.position.copy(camV);
-  camera.lookAt(camTarget.x, camTarget.y + 0.3 + (P.vel.y > 8 ? 0.8 : 0), camTarget.z);
+  lookUp = damp(lookUp, P.vel.y > 8 ? 0.8 : 0, 4, dt); // eased: a hard 0.8 step popped the view on every jump
+  camera.lookAt(camTarget.x, camTarget.y + 0.3 + lookUp, camTarget.z);
   shakeUpdate(camera, dt);
   const sp = Math.hypot(P.vel.x, P.vel.z);
   camera.fov = damp(camera.fov, 60 + sp * 0.7 + (hasPower('boots') ? 6 : 0) + Math.max(0, -P.vel.y) * 0.15, 3, dt); camera.updateProjectionMatrix();
