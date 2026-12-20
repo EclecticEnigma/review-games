@@ -281,9 +281,9 @@ let hero;
 const P = { pos: new V3(), vel: new V3(), grounded: false, ground: null, coyote: 0, buffer: 0, airJumped: false, jumping: false, invuln: 0, face: 0, anim: '', dustT: 0, pi: 0, lastGrounded: false, fallV: 0 };
 const power = { id: null, t: 0 };
 const POWERS = [
-  { id: 'double', icon: '🦘', name: 'Double jump', color: 0xb366ff },
-  { id: 'boots', icon: '👟', name: 'Speed boots', color: 0xff8a3d },
-  { id: 'feather', icon: '🪶', name: 'Feather fall', color: 0x66e0ff },
+  { id: 'double', icon: '', name: 'Double jump', color: 0xb366ff },
+  { id: 'boots', icon: '', name: 'Speed boots', color: 0xff8a3d },
+  { id: 'feather', icon: '', name: 'Feather fall', color: 0x66e0ff },
 ];
 let coins = 0, playing = false, finished = false, asking = false, elapsed = 0, ckpt = null, ckZone = 0, zoneDone = 0;
 let yaw = 0, pitch = 0.42, yawS = 0, lastCamInput = 0, shown = 0;
@@ -316,7 +316,7 @@ function hurt(fromX, fromZ) {
   P.vel.x = dx / l * 8; P.vel.z = dz / l * 8;
   const lost = Math.min(coins, 6); coins -= lost;
   shake(0.7); sfx('hit'); fx.burst(P.pos.clone().setY(P.pos.y + 1), { color: 0xff4d4d, count: 40, speed: 7 });
-  toast(lost ? `Ouch! -${lost} 🪙` : 'Ouch!', { size: 'small', color: '#ff8a8a' });
+  toast(lost ? `Ouch! -${lost} coins` : 'Ouch!', { size: 'small', color: '#ff8a8a' });
 }
 
 const f = new V3(), rgt = new V3();
@@ -405,7 +405,7 @@ function updatePlayer(dt, t) {
   for (const s of spikes) if (Math.abs(P.pos.x - s.x) < s.r && Math.abs(P.pos.z - s.z) < s.r && P.pos.y < s.top + 0.7 && P.pos.y > s.top - 1.2) hurt(s.x, s.z);
 
   // void
-  if (P.pos.y < ckpt.top - 26) { coins = Math.max(0, coins - 4); sfx('splash'); respawn('Back to the checkpoint! -4 🪙'); }
+  if (P.pos.y < ckpt.top - 26) { coins = Math.max(0, coins - 4); sfx('splash'); respawn('Back to the checkpoint! -4 coins'); }
 }
 
 function land(b, v) {
@@ -451,9 +451,9 @@ async function pickups(dt, t) {
     if (!c.on) continue;
     if (Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 1.8 && Math.abs(cy - c.y) < 2.5) {
       c.on = false; c.g.visible = false; asking = true; sfx('power'); fx.burst(new V3(c.x, c.y, c.z), { color: 0xb366ff, count: 50, speed: 7 });
-      const r = await quiz.ask({ title: '💎 Bonus crystal!', reward: 'Right answer = +20 🪙 bonus' });
+      const r = await quiz.ask({ title: 'Bonus crystal!', reward: 'Right answer = +20 coins bonus' });
       input.clearPresses();
-      if (r.correct) { coins += 20; sfx('coin'); toast('+20 🪙 Bonus!', { color: '#ffd34d' }); } else toast('Crystal fizzled', { size: 'small' });
+      if (r.correct) { coins += 20; sfx('coin'); toast('+20 coins Bonus!', { color: '#ffd34d' }); } else toast('Crystal fizzled', { size: 'small' });
       asking = false; return;
     }
   }
@@ -470,15 +470,15 @@ async function gateQuestion(g) {
   sfx('power'); fx.burst(new V3(g.x, g.top + 2, g.z), { color: 0x5dff8a, count: 60, speed: 8 });
   markMeter();
   const last = g.zone === ZONES - 1;
-  const r = await quiz.ask({ title: last ? '🏔️ Summit gate!' : `🚩 Checkpoint ${g.zone + 1}!`, reward: 'Right = +25 🪙 and a power-up!' });
+  const r = await quiz.ask({ title: last ? 'Summit gate!' : `Checkpoint ${g.zone + 1}!`, reward: 'Right = +25 coins and a power-up!' });
   input.clearPresses();
   if (r.correct) {
     coins += 25; sfx('coin');
     const p = pick(POWERS.filter(x => x.id !== power.id)); usePower(p);
-    toast(`${p.icon} ${p.name}! +25 🪙`, { color: '#ffd34d' });
+    toast(`${p.name}! +25 coins`, { color: '#ffd34d' });
   } else {
     const lost = Math.min(coins, 10); coins -= lost;
-    toast(lost ? `Checkpoint saved · -${lost} 🪙` : 'Checkpoint saved', { size: 'small' });
+    toast(lost ? `Checkpoint saved · -${lost} coins` : 'Checkpoint saved', { size: 'small' });
   }
   asking = false;
   if (last) summit(g);
@@ -495,11 +495,11 @@ function summit(g) {
     if (n++ % 2 === 0) sfx('boom');
     if (n > 18) { clearInterval(iv); finish(); }
   }, 260);
-  toast('🏔️ SUMMIT!', { size: 'huge', ms: 3000, color: '#ffe08a' });
+  toast('SUMMIT!', { size: 'huge', ms: 3000, color: '#ffe08a' });
 }
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function finish() {
-  showResults({ title: 'You reached the summit!', score: coins * 10 + quiz.stats.correct * 100, stats: quiz.stats, lines: [`⏱ Time ${fmt(elapsed)}`, `🪙 ${coins} coins`, `⛰ ${Math.round(path[path.length - 1].top)} m climbed`] });
+  showResults({ title: 'You reached the summit!', score: coins * 10 + quiz.stats.correct * 100, stats: quiz.stats, lines: [`Time ${fmt(elapsed)}`, `${coins} coins`, `${Math.round(path[path.length - 1].top)} m climbed`] });
 }
 
 // ---------- Sky, camera, HUD ----------
@@ -571,11 +571,11 @@ world.onUpdate((dt, t) => {
 
   // HUD
   const alt = Math.max(0, Math.round(P.pos.y));
-  hud('alt', `⛰ ${alt} m`);
-  hud('coins', `🪙 ${coins}`);
-  hud('time', `⏱ ${fmt(elapsed)}`);
-  hud('zone', `🚩 ${Math.min(ZONES, zoneDone + 1)} / ${ZONES}`);
-  hud('power', power.id ? `${POWERS.find(p => p.id === power.id).icon} ${POWERS.find(p => p.id === power.id).name} ${Math.ceil(power.t)}s` : '— no power · answer a gate —');
+  hud('alt', `Altitude ${alt} m`);
+  hud('coins', `Coins ${coins}`);
+  hud('time', `Time ${fmt(elapsed)}`);
+  hud('zone', `Zone ${Math.min(ZONES, zoneDone + 1)} / ${ZONES}`);
+  hud('power', power.id ? `${POWERS.find(p => p.id === power.id).name} ${Math.ceil(power.t)}s` : '— no power · answer a gate —');
   const u = clamp(P.pos.y / TOP, 0, 1);
   fillEl.style.height = u * 100 + '%'; youEl.style.bottom = u * 100 + '%';
 });
@@ -608,7 +608,7 @@ world.onUpdate((dt, t) => {
 });
 await showIntro({
   title: 'Summit Scramble', tagline: 'Climb the floating mountain. Answer at every checkpoint to power up.', music: 'adventure', color: '#5dff8a',
-  howto: ['Hop up the islands to the glowing summit', 'Each zone ends at a <b>checkpoint gate</b>: answer to win coins + a power', '👟 Speed boots · 🦘 Double jump · 🪶 Feather fall', 'Float off an island? You return to your last checkpoint', 'Purple <b>?</b> crystals off the path = bonus coins'],
+  howto: ['Hop up the islands to the glowing summit', 'Each zone ends at a <b>checkpoint gate</b>: answer to win coins + a power', 'Speed boots, Double jump, Feather fall', 'Float off an island? You return to your last checkpoint', 'Purple <b>?</b> crystals off the path = bonus coins'],
   controls: ['<b>WASD / arrows</b> move', '<b>Space</b> jump (hold = higher)', '<b>Q / E</b> or drag: camera', '<b>1-4</b> answer questions'],
 });
 intro = false;

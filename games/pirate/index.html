@@ -24,7 +24,7 @@
   #reload small { display: block; font-size: 12px; opacity: .6; }
   #reload.pulse { animation: lowpulse .5s infinite alternate; }
   #arrow { position: fixed; left: 50%; top: 50%; width: 0; height: 0; z-index: 9; pointer-events: none; display: none; }
-  #arrow::before { content: '➤'; position: absolute; left: -20px; top: -24px; font-size: 40px; color: #ff6b5d; text-shadow: 0 0 10px #000; transform: rotate(-90deg); }
+  #arrow::before { content: ''; position: absolute; left: -18px; top: -22px; border-left: 18px solid transparent; border-right: 18px solid transparent; border-bottom: 40px solid #ff6b5d; filter: drop-shadow(0 0 6px #000); }
   #hurt { position: fixed; inset: 0; pointer-events: none; z-index: 8; box-shadow: inset 0 0 160px 40px rgba(255,40,20,.75); opacity: 0; transition: opacity .5s; }
   #hurt.on { opacity: 1; transition: none; }
   @media (max-width: 900px) {
@@ -40,9 +40,9 @@
 <div id="hurt"></div>
 <div id="special"></div>
 <div id="ammo"></div>
-<button class="cbtn" id="fireL">◀ FIRE<small>Q</small></button>
-<button class="cbtn" id="fireR">FIRE ▶<small>E</small></button>
-<button id="reload">⚓ RELOAD<small>R</small></button>
+<button class="cbtn" id="fireL">FIRE LEFT<small>Q</small></button>
+<button class="cbtn" id="fireR">FIRE RIGHT<small>E</small></button>
+<button id="reload">RELOAD<small>R</small></button>
 <script type="module" src="game.js"></script>
 </body>
 </html>

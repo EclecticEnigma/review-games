@@ -240,7 +240,7 @@ function buildGate(c, d) {
   const blocked = [0, 1, 2].find(l => !lanes.includes(l));
   if (blocked != null) {
     addObs(c, blocked, d, 'tall');
-    const lab = textPlane('✕', 3.0, { w: 640, h: 320, bg: '#444', font: 'bold 120px system-ui' }); lab.position.set((blocked - 1) * LANE, 5.0, 0.48); g.add(lab);
+    const lab = textPlane('X', 3.0, { w: 640, h: 320, bg: '#444', font: 'bold 120px system-ui' }); lab.position.set((blocked - 1) * LANE, 5.0, 0.48); g.add(lab);
   }
   activeGate = { z: c.z0 - d, gq, lanes, correctLane: lanes[gq.correct], done: false, shown: false, group: g };
   gatesMade++;
@@ -352,7 +352,7 @@ function answerGate(g) {
     fx.burst(_p.set(gx, 3, g.z), { color: 0xffd34d, count: 120, speed: 12, size: 0.5, gravity: 7 });
     fx.burst(_p.set(P.x, 1.5, P.z - 2), { color: 0x7dffb0, count: 60, speed: 8 });
     for (let i = 0; i < 6; i++) setTimeout(() => { sfx('coin'); fx.burst(_p.set(P.x + rand(-2, 2), 5, P.z - rand(2, 14)), { color: 0xffd34d, count: 30, speed: 3, size: 0.6, gravity: 12, life: 1.1 }); }, i * 90);
-    toast(quiz.stats.streak >= 2 ? `✔ ${quiz.stats.streak} in a row! +${bonus}🪙` : `✔ Correct! +${bonus}🪙`, { size: 'big', color: '#7dffb0' });
+    toast(quiz.stats.streak >= 2 ? `${quiz.stats.streak} in a row! +${bonus} coins` : `Correct! +${bonus} coins`, { size: 'big', color: '#7dffb0' });
   } else {
     sfx('wrong'); P.stumbleT = 1.1; P.boostT = 0; shake(0.7); flash('rgba(255,120,40,.7)');
     P.squash = 0.3; fx.burst(_p.set(P.x, 1, P.z), { color: 0xff8a4d, count: 40, speed: 6 });
@@ -363,14 +363,14 @@ function answerGate(g) {
 }
 
 function finishRun() {
-  state = 'finish'; endT = 0; camAng = 0; sfx('win'); toast('🏁 FINISH!', { size: 'huge', ms: 2200, color: '#ffd34d' });
+  state = 'finish'; endT = 0; camAng = 0; sfx('win'); toast('FINISH!', { size: 'huge', ms: 2200, color: '#ffd34d' });
   setAnim('emote-yes');
 }
 function showEnd(win) {
   const dist = Math.round(P.dist);
   showResults({
     title: win ? 'Temple Cleared!' : 'Run Over', score: Math.round(P.score + dist), stats: quiz.stats, win,
-    lines: [`📏 ${dist} m run`, `🪙 ${P.coins} coins`, `❤️ ${P.lives} ${P.lives === 1 ? 'life' : 'lives'} left`],
+    lines: [`${dist} m run`, `${P.coins} coins`, `${P.lives} ${P.lives === 1 ? 'life' : 'lives'} left`],
   });
 }
 
@@ -409,7 +409,7 @@ function updateWorld(dt, t) {
     if (Math.abs(p.z - P.z) < 1.4 && Math.abs(p.x - P.x) < 1.5 && P.y < 2.5) {
       pickups.splice(i, 1); p.obj.visible = false; sfx('power'); flash('rgba(120,200,255,.6)');
       fx.burst(_p.set(p.x, 1.5, p.z), { color: p.kind === 'magnet' ? 0x4dc3ff : 0xffe14d, count: 50, speed: 7 });
-      if (p.kind === 'magnet') { P.magnetT = 10; toast('🧲 Coin Magnet!', { size: 'small' }); } else { P.dblT = 10; toast('✖2 Double Coins!', { size: 'small' }); }
+      if (p.kind === 'magnet') { P.magnetT = 10; toast('Coin Magnet!', { size: 'small' }); } else { P.dblT = 10; toast('2x Double Coins!', { size: 'small' }); }
     }
   }
 }
@@ -490,13 +490,13 @@ function updateCamera(dt, t) {
 }
 
 function updateHud() {
-  hud('lives', '❤️'.repeat(Math.max(0, P.lives)) + '🖤'.repeat(Math.max(0, 3 - P.lives)));
-  hud('coins', `🪙 ${P.coins}`);
-  hud('dist', `📏 ${Math.round(P.dist)} m`);
+  hud('lives', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.lives)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, 3 - P.lives)));
+  hud('coins', `Coins ${P.coins}`);
+  hud('dist', `Distance ${Math.round(P.dist)} m`);
   const mult = Math.min(1 + quiz.stats.streak, 8);
-  hud('combo', `⚡ Combo ×${mult}`).style.opacity = mult > 1 ? 1 : 0.5;
-  hud('score', `⭐ ${Math.round(P.score + P.dist).toLocaleString()}`);
-  const pw = (P.magnetT > 0 ? `<span>🧲 ${Math.ceil(P.magnetT)}s</span>` : '') + (P.dblT > 0 ? `<span>✖2 ${Math.ceil(P.dblT)}s</span>` : '') + (P.boostT > 0 ? `<span>🚀 BOOST</span>` : '');
+  hud('combo', `Combo x${mult}`).style.opacity = mult > 1 ? 1 : 0.5;
+  hud('score', `Score ${Math.round(P.score + P.dist).toLocaleString()}`);
+  const pw = (P.magnetT > 0 ? `<span>${Math.ceil(P.magnetT)}s</span>` : '') + (P.dblT > 0 ? `<span>2x ${Math.ceil(P.dblT)}s</span>` : '') + (P.boostT > 0 ? `<span>BOOST</span>` : '');
   if (pwEl.innerHTML !== pw) pwEl.innerHTML = pw;
   const qp = `Question ${Math.min(asked + (activeGate ? 1 : 0), TOTAL_Q)} / ${TOTAL_Q}<div><i style="width:${asked / TOTAL_Q * 100}%"></i></div>`;
   if (qpEl.innerHTML !== qp) qpEl.innerHTML = qp;

@@ -365,10 +365,10 @@ const POWERS = ['spread', 'rapid', 'shield', 'bomb'];
 let lastPower = '';
 function givePower() {
   let p; do p = pick(POWERS); while (p === lastPower); lastPower = p;
-  if (p === 'spread') { P.spread = 14; toast('🔱 SPREAD SHOT!', { color: '#7be0ff', ms: 1600 }); }
-  if (p === 'rapid') { P.rapid = 14; toast('⚡ RAPID FIRE!', { color: '#ffd34d', ms: 1600 }); }
-  if (p === 'shield') { P.shield = Math.min(100, P.shield + 60); toast('🛡️ SHIELD UP!', { color: '#5cc8ff', ms: 1600 }); bubbleFlash = 1; }
-  if (p === 'bomb') { P.bombs++; toast('💣 SMART BOMB! (Space)', { color: '#ff9a4d', ms: 1800 }); }
+  if (p === 'spread') { P.spread = 14; toast('SPREAD SHOT!', { color: '#7be0ff', ms: 1600 }); }
+  if (p === 'rapid') { P.rapid = 14; toast('RAPID FIRE!', { color: '#ffd34d', ms: 1600 }); }
+  if (p === 'shield') { P.shield = Math.min(100, P.shield + 60); toast('SHIELD UP!', { color: '#5cc8ff', ms: 1600 }); bubbleFlash = 1; }
+  if (p === 'bomb') { P.bombs++; toast('SMART BOMB! (Space)', { color: '#ff9a4d', ms: 1800 }); }
   sfx('power');
 }
 function bomb() {
@@ -410,12 +410,12 @@ function resolveTarget(T, how) {
   for (const o of targets) if (o.on) { const op = o.g.position; boom(op.x, op.y, op.z, { color: TC[o.i], n: o === T ? 70 : 28, sp: o === T ? 18 : 9, fl: o === T ? 22 : 10, size: 1.1 }); o.g.visible = false; }
   if (ok) {
     sfx('correct'); snd('boom', 0); shake(0.9); fovKick = 16; P.combo += 4; P.comboT = 3; addScore(1500);
-    toast('✔ CORRECT!', { size: 'huge', color: '#7dff9a', ms: 1300 }); givePower();
+    toast('CORRECT!', { size: 'huge', color: '#7dff9a', ms: 1300 }); givePower();
     if (boss.active) damageBoss(22);
     for (const e of enemies) if (e.alive) hitEnemy(e, 99, e.g.position.x, e.g.position.y, e.g.position.z);
   } else {
     sfx('wrong'); shake(0.7); hurt(18);
-    toast(`✘ The answer: ${wave.q.choices[wave.q.answer]}`, { size: 'big', color: '#ffd166', ms: 3200 });
+    toast(`The answer: ${wave.q.choices[wave.q.answer]}`, { size: 'big', color: '#ffd166', ms: 3200 });
   }
   endWave(ok ? 900 : 2600);
 }
@@ -430,7 +430,7 @@ function missWave() {
 function startBoss() {
   state = 'boss'; boss.active = true; boss.hp = boss.max; boss.t = 0; boss.dying = false; boss.waveDone = false; boss.paused = false;
   boss.g.visible = true; boss.g.position.set(0, 0, -280); $('boss').classList.add('show');
-  toast('⚠ WARNING ⚠', { size: 'huge', color: '#ff5a6a', ms: 1800 }); music.start('battle'); sfx('boost'); scrollTarget = 30;
+  toast('WARNING', { size: 'huge', color: '#ff5a6a', ms: 1800 }); music.start('battle'); sfx('boost'); scrollTarget = 30;
   setTimeout(() => toast('WARDEN CRUISER', { size: 'big', color: '#ff9aa8', ms: 1600 }), 1900);
 }
 function damageBoss(d) {
@@ -505,11 +505,11 @@ function nextSector() {
 // ---------- HUD ----------
 const powersEl = $('powers');
 function updateHud() {
-  hud('score', `⭐ ${P.score.toLocaleString()}`);
-  const c = hud('combo', P.combo >= 3 ? `🔥 ×${mult()} combo · ${P.combo}` : ''); c.style.display = P.combo >= 3 ? '' : 'none';
-  hud('sector', `🪐 Sector ${sector + 1}: ${THEMES[sector].name}`);
+  hud('score', `Score ${P.score.toLocaleString()}`);
+  const c = hud('combo', P.combo >= 3 ? `x${mult()} combo · ${P.combo}` : ''); c.style.display = P.combo >= 3 ? '' : 'none';
+  hud('sector', `Sector ${sector + 1}: ${THEMES[sector].name}`);
   $('hullBar').style.width = clamp(P.hull, 0, 100) + '%'; $('shieldBar').style.width = clamp(P.shield, 0, 100) + '%';
-  const h = [P.spread > 0 ? `<b>🔱 Spread ${Math.ceil(P.spread)}s</b>` : '', P.rapid > 0 ? `<b>⚡ Rapid ${Math.ceil(P.rapid)}s</b>` : '', P.bombs > 0 ? `<b>💣 ×${P.bombs} · Space</b>` : ''].join('');
+  const h = [P.spread > 0 ? `<b>Spread ${Math.ceil(P.spread)}s</b>` : '', P.rapid > 0 ? `<b>Rapid ${Math.ceil(P.rapid)}s</b>` : '', P.bombs > 0 ? `<b>Bombs x${P.bombs} · Space</b>` : ''].join('');
   if (powersEl.innerHTML !== h) powersEl.innerHTML = h;
 }
 

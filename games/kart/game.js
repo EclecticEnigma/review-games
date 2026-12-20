@@ -1,5 +1,5 @@
 // Turbo Track: 3D kart race. Drive through ? boxes, answer right to earn Turbo / Shield / Star items.
-import { THREE, createWorld, model, fit, createInput, createParticles, textTexture, damp, clamp, rand, pick, follow, shake, shakeUpdate } from '../../shared/engine.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, damp, clamp, rand, pick, follow, shake, shakeUpdate } from '../../shared/engine.js';
 import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
@@ -87,11 +87,27 @@ const distToTrack = (x, z) => { let b = 1e9; for (let i = 0; i < N; i += 4) { co
 const KARTS = ['kart-oobi', 'kart-oodi', 'kart-ooli', 'kart-oopi', 'kart-oozi', 'kart-oobi'];
 const NAMES = ['You', 'Rosa', 'Bolt', 'Kai', 'Zix', 'Sir Lance'];
 const racers = [];
+const DRIVERS = ['character-female-a', 'character-male-c', 'character-female-d', 'character-male-e', 'character-robot', 'character-knight'];
+const driverMixers = [];
+world.onUpdate(dt => { for (const m of driverMixers) m.update(dt); });
 
 async function makeKart(i) {
   const g = new THREE.Group();
   const kart = fit(await model('car-kit', KARTS[i]), 3.2, 'z'); g.add(kart);
   if (i === 5) kart.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.6); } });
+  // Swap Kenney's built-in blob driver for an animated mini-character (drive clip) so each racer looks like a person.
+  const seat = kart.getObjectByName('character');
+  if (seat) {
+    kart.updateMatrixWorld(true);
+    const p = new THREE.Box3().setFromObject(seat);
+    seat.visible = false;
+    try {
+      const d = fit(await model('mini-characters', DRIVERS[i]), 1.35, 'y');
+      d.position.set((p.min.x + p.max.x) / 2, p.min.y - 0.2, (p.min.z + p.max.z) / 2);
+      g.add(d);
+      const a = animate(d, 'drive'); if (a) driverMixers.push(a.mixer);
+    } catch (e) { seat.visible = true; }
+  }
   const shield = new THREE.Mesh(new THREE.SphereGeometry(2.4, 24, 16), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.25, depthWrite: false }));
   shield.position.y = 1; shield.visible = false; g.add(shield);
   scene.add(g);
@@ -164,10 +180,10 @@ function buildBoxes() {
 
 // ---------- Items ----------
 const ITEMS = [
-  { id: 'turbo', icon: '🚀', name: 'Turbo', w: 4 },
-  { id: 'mega', icon: '⚡', name: 'Mega Turbo', w: 2 },
-  { id: 'shield', icon: '🛡️', name: 'Shield', w: 2 },
-  { id: 'star', icon: '⭐', name: 'Star (stuns the kart ahead)', w: 3 },
+  { id: 'turbo', icon: '', name: 'Turbo', w: 4 },
+  { id: 'mega', icon: '', name: 'Mega Turbo', w: 2 },
+  { id: 'shield', icon: '', name: 'Shield', w: 2 },
+  { id: 'star', icon: '', name: 'Star (stuns the kart ahead)', w: 3 },
 ];
 const itemEl = document.getElementById('item');
 function giveItem(r) {
@@ -175,7 +191,7 @@ function giveItem(r) {
   // racers in the back get better items
   const place = ranking().indexOf(r);
   r.item = place >= 3 && Math.random() < 0.5 ? ITEMS[1] : pick(bag);
-  if (!r.ai) { itemEl.innerHTML = `${r.item.icon}<span>${r.item.name} · E</span>`; itemEl.classList.add('show'); }
+  if (!r.ai) { itemEl.innerHTML = `<span>${r.item.name} · E</span>`; itemEl.classList.add('show'); }
 }
 function useItem(r) {
   const it = r.item; if (!it) return; r.item = null;
@@ -198,7 +214,7 @@ function hitRacer(r) {
   if (r.shieldT > 0) { r.shieldT = 0; fx.burst(r.pos.clone().setY(1.5), { color: 0x66ccff, count: 40 }); if (!r.ai) toast('Shield saved you!', { size: 'small' }); return; }
   r.stun = 1.4; r.speed *= 0.3;
   fx.burst(r.pos.clone().setY(1.5), { color: 0xffe14d, count: 50, speed: 8 });
-  if (!r.ai) { shake(0.6); sfx('hit'); toast('💫 Hit!', { size: 'small' }); }
+  if (!r.ai) { shake(0.6); sfx('hit'); toast('Hit!', { size: 'small' }); }
 }
 
 // ---------- Race logic ----------
@@ -350,9 +366,9 @@ world.onUpdate((dt, t) => {
   world.followShadow(p.pos);
 
   const rank = ranking().indexOf(p) + 1;
-  hud('lap', `🏁 Lap ${clamp(p.lap + 1, 1, LAPS)} / ${LAPS}`);
-  hud('pos', `🏆 ${ordinal(rank)} of ${racers.length}`);
-  hud('time', `⏱ ${raceTime.toFixed(1)}s`);
+  hud('lap', `Lap ${clamp(p.lap + 1, 1, LAPS)} / ${LAPS}`);
+  hud('pos', `Place ${ordinal(rank)} of ${racers.length}`);
+  hud('time', `Time ${raceTime.toFixed(1)}s`);
   speedEl.innerHTML = `${Math.round(Math.abs(p.speed) * 3.6)} <small>km/h</small>`;
   if (p._lastLap !== p.lap && racing) { if (p.lap > 0 && p.lap < LAPS) { toast(p.lap === LAPS - 1 ? 'FINAL LAP!' : `LAP ${p.lap + 1}`); sfx('power'); } p._lastLap = p.lap; }
   drawMinimap();
@@ -361,7 +377,7 @@ world.onUpdate((dt, t) => {
 function finish() {
   racing = false; // player stops controlling; AIs keep going in finish()
   const place = ranking().filter(r => r.done).length;
-  toast(place === 1 ? '🏆 YOU WIN!' : `Finished ${ordinal(place)}!`);
+  toast(place === 1 ? 'YOU WIN!' : `Finished ${ordinal(place)}!`);
   setTimeout(() => {
     showResults({
       title: place === 1 ? 'Champion!' : `${ordinal(place)} Place`, stats: quiz.stats, win: place <= 3,
@@ -381,7 +397,7 @@ let intro = true;
 world.onUpdate((dt, t) => { if (!intro) return; camera.position.set(Math.cos(t * 0.15) * 60 + pts[0].x, 28, Math.sin(t * 0.15) * 60 + pts[0].z); camera.lookAt(pts[0]); });
 await showIntro({
   title: 'Turbo Track', tagline: 'Race 3 laps. Smash ? boxes. Answer right to power up.', music: 'race', color: '#ffb020',
-  howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', '🚀 Turbo, ⚡ Mega Turbo, 🛡️ Shield, ⭐ Star', 'Finish first after ' + LAPS + ' laps'],
+  howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', 'Turbo, Mega Turbo, Shield, Star', 'Finish first after ' + LAPS + ' laps'],
   controls: ['<b>W/↑</b> gas · <b>S/↓</b> brake', '<b>A D / ← →</b> steer', '<b>Space</b> drift, release to boost', '<b>E</b> use item · <b>1-4</b> answer'],
 });
 intro = false;

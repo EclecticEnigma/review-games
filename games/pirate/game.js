@@ -297,9 +297,9 @@ const after = (s, f) => timers.push({ s, f });
 let player;
 
 const SPECIALS = [
-  { id: 'chain', icon: '⛓️', name: 'CHAIN SHOT', color: '#ff9f5d', desc: 'double damage, wide hit' },
-  { id: 'fire', icon: '🔥', name: 'FIRE SHOT', color: '#ff6b2d', desc: 'sets ships ablaze' },
-  { id: 'triple', icon: '💥', name: 'TRIPLE VOLLEY', color: '#ffd34d', desc: '6 balls' },
+  { id: 'chain', icon: '', name: 'CHAIN SHOT', color: '#ff9f5d', desc: 'double damage, wide hit' },
+  { id: 'fire', icon: '', name: 'FIRE SHOT', color: '#ff6b2d', desc: 'sets ships ablaze' },
+  { id: 'triple', icon: '', name: 'TRIPLE VOLLEY', color: '#ffd34d', desc: '6 balls' },
 ];
 const ballGeo = new THREE.SphereGeometry(0.5, 12, 8);
 const ballMats = {
@@ -415,7 +415,7 @@ function sink(e) {
   e.sinking = true; e.sinkSide = Math.random() < 0.5 ? 1 : -1; sunk++;
   sfx('boom'); shake(e.def.boss ? 1.4 : 0.8);
   const c = e.pos.clone().setY(e.root.position.y + 3); explosion(c, e.def.boss ? 3 : 1.6);
-  toast(e.def.boss ? '👻 GHOST SHIP SUNK!' : `💥 ${e.def.name} sunk!`, { size: e.def.boss ? 'huge' : 'big', ms: 1000, color: '#ffd34d' });
+  toast(e.def.boss ? 'GHOST SHIP SUNK!' : `${e.def.name} sunk!`, { size: e.def.boss ? 'huge' : 'big', ms: 1000, color: '#ffd34d' });
   e.bar.spr.visible = false;
   const total = e.def.gold, nCoin = e.def.boss ? 24 : 7;
   for (let i = 0; i < nCoin; i++) spawnCoin(e.pos, total / nCoin);
@@ -438,7 +438,7 @@ async function spawnEnemy(typeId, delay = 0) {
   s.bar.draw(1); s.root.visible = false;
   enemies.push(s); spawning--;
   after(0.01, () => { s.root.visible = true; });
-  if (def.boss) { toast('👻 THE DREAD GHOST', { size: 'huge', ms: 1800, color: '#9ffff0' }); sfx('lose'); shake(1); }
+  if (def.boss) { toast('THE DREAD GHOST', { size: 'huge', ms: 1800, color: '#9ffff0' }); sfx('lose'); shake(1); }
 }
 function updateEnemy(e, dt, t) {
   const def = e.def;
@@ -504,7 +504,7 @@ function updatePlayer(dt, t) {
   const bump = pushIslands(p, 1);
   if (bump > 5 && p.bumpCd <= 0) { shake(0.6); sfx('land'); toast('Scraped the shore!', { size: 'small', color: '#ffe0a0' }); p.bumpCd = 1.5; fx.burst(p.pos.clone().setY(1), { color: 0xf0d59a, count: 30, speed: 5, gravity: 12 }); }
   p.bumpCd -= dt;
-  if (p.edge) { p.edge = false; if (edgeToast <= 0) { toast('⚓ Edge of the map', { size: 'small' }); edgeToast = 4; } }
+  if (p.edge) { p.edge = false; if (edgeToast <= 0) { toast('Edge of the map', { size: 'small' }); edgeToast = 4; } }
   edgeToast -= dt;
   // wake + bow spray
   p.wakeT -= dt;
@@ -520,31 +520,31 @@ function updatePlayer(dt, t) {
 // ---------- Questions ----------
 async function reload() {
   if (asking || state !== 'play') return; asking = true; sfx('click');
-  const r = await quiz.ask({ title: '⚓ Reload the cannons!', reward: 'Right: full ammo + a SPECIAL shot' });
+  const r = await quiz.ask({ title: 'Reload the cannons!', reward: 'Right: full ammo + a SPECIAL shot' });
   asking = false; input.clearPresses(); autoT = 0;
   if (r.correct) {
     ammo = MAXAMMO; special = pick(SPECIALS); updateAmmo(); updateSpecial(); sfx('power'); shake(0.3);
-    toast(`${special.icon} ${special.name} loaded!`, { color: special.color }); fx.burst(player.root.position.clone().setY(4), { color: 0xffd34d, count: 60, speed: 9 });
+    toast(`${special.name} loaded!`, { color: special.color }); fx.burst(player.root.position.clone().setY(4), { color: 0xffd34d, count: 60, speed: 9 });
   } else { ammo = Math.min(MAXAMMO, ammo + 3); updateAmmo(); toast('Only 3 cannonballs…', { size: 'small', color: '#ffb3b3' }); }
 }
 async function openPickup(pk) {
   asking = true; sfx('coin');
   const isChest = pk.kind === 'chest';
-  const r = await quiz.ask({ title: isChest ? '💰 Treasure chest!' : '🛠️ Repair barrel!', reward: isChest ? 'Right: +150 gold' : 'Right: repair 4 hull' });
+  const r = await quiz.ask({ title: isChest ? 'Treasure chest!' : 'Repair barrel!', reward: isChest ? 'Right: +150 gold' : 'Right: repair 4 hull' });
   asking = false; input.clearPresses();
   if (r.correct) {
     sfx('power');
-    if (isChest) { gold += 150; toast('+150 💰', { color: '#ffd34d' }); for (let i = 0; i < 8; i++) spawnCoin(pk.g.position, 0); }
-    else { hull = Math.min(MAXHULL, hull + 4); toast('🛠️ Hull repaired +4', { color: '#7dffb0' }); }
+    if (isChest) { gold += 150; toast('+150 gold', { color: '#ffd34d' }); for (let i = 0; i < 8; i++) spawnCoin(pk.g.position, 0); }
+    else { hull = Math.min(MAXHULL, hull + 4); toast('Hull repaired +4', { color: '#7dffb0' }); }
     fx.burst(pk.g.position.clone().setY(3), { color: isChest ? 0xffd34d : 0x7dffb0, count: 60, speed: 9 });
   } else toast(isChest ? 'The chest was empty…' : 'Barrel was soaked…', { size: 'small', color: '#ffb3b3' });
 }
 async function down() {
   if (!usedRevive) {
     usedRevive = true; asking = true; sfx('lose');
-    const r = await quiz.ask({ title: '☠️ SHIP SINKING! Last chance!', reward: 'Right: your crew saves the ship' });
+    const r = await quiz.ask({ title: 'SHIP SINKING! Last chance!', reward: 'Right: your crew saves the ship' });
     asking = false; input.clearPresses();
-    if (r.correct) { hull = 6; invuln = 4; toast('⚓ SAVED!', { color: '#7dffb0' }); sfx('power'); return; }
+    if (r.correct) { hull = 6; invuln = 4; toast('SAVED!', { color: '#7dffb0' }); sfx('power'); return; }
   }
   state = 'dying'; player.sinking = true; player.sinkSide = 1; explosion(player.root.position.clone().setY(3), 2.5);
   after(3.5, () => finish(false));
@@ -567,7 +567,7 @@ function updateAmmo() {
 }
 function updateSpecial() {
   const e = $('special'); if (!special) { e.style.display = 'none'; return; }
-  e.style.display = 'block'; e.style.setProperty('--c', special.color); e.textContent = `${special.icon} ${special.name} ready`;
+  e.style.display = 'block'; e.style.setProperty('--c', special.color); e.textContent = `${special.name} ready`;
   e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '';
 }
 const bindBtn = (id, fn) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); fn(); }); b.addEventListener('contextmenu', e => e.preventDefault()); };
@@ -590,7 +590,7 @@ function startWave(i) {
   waveIdx = i; waveClearT = -1; bossSummoned = false;
   const boss = i === WAVES.length - 1;
   moodTarget = boss ? 1 : 0;
-  toast(boss ? '👻 FINAL WAVE' : `🌊 WAVE ${i + 1}`, { size: 'huge', ms: 1400, color: boss ? '#9ffff0' : '#ffe0a0' }); sfx('power');
+  toast(boss ? 'FINAL WAVE' : `WAVE ${i + 1}`, { size: 'huge', ms: 1400, color: boss ? '#9ffff0' : '#ffe0a0' }); sfx('power');
   WAVES[i].forEach((id, k) => after(1.5 + k * 1.2, () => spawnEnemy(id)));
   spawning += WAVES[i].length; // guards wave-clear check until the timers fire (decremented below)
   WAVES[i].forEach((_, k) => after(1.5 + k * 1.2 + 0.001, () => { spawning--; }));
@@ -600,7 +600,7 @@ function finish(win) {
   if (state === 'over') return; state = 'over';
   showResults({
     title: win ? 'The seas are yours!' : 'Ship lost!', score: gold, stats: quiz.stats, win,
-    lines: [`💰 Gold: ${gold}`, `🚢 Ships sunk: ${sunk}`, `🎯 Cannon accuracy: ${shots ? Math.round(hits / shots * 100) : 0}%`, win ? 'You sank the Dread Ghost!' : `Reached wave ${waveIdx + 1} of ${WAVES.length}`],
+    lines: [`Gold: ${gold}`, `Ships sunk: ${sunk}`, `Cannon accuracy: ${shots ? Math.round(hits / shots * 100) : 0}%`, win ? 'You sank the Dread Ghost!' : `Reached wave ${waveIdx + 1} of ${WAVES.length}`],
   });
 }
 
@@ -666,13 +666,13 @@ world.onUpdate((dt, t) => {
   }
   // wave flow
   if (state === 'play' && waveIdx >= 0 && spawning === 0 && enemies.every(e => e.sinking)) {
-    if (waveClearT < 0 && waveIdx < WAVES.length - 1) { waveClearT = 4; toast('✅ WAVE CLEAR!', { size: 'big', color: '#7dffb0' }); sfx('win'); hull = Math.min(MAXHULL, hull + 2); }
+    if (waveClearT < 0 && waveIdx < WAVES.length - 1) { waveClearT = 4; toast('WAVE CLEAR!', { size: 'big', color: '#7dffb0' }); sfx('win'); hull = Math.min(MAXHULL, hull + 2); }
   }
   if (waveClearT > 0) { waveClearT -= dt; if (waveClearT <= 0) { waveClearT = -1; startWave(waveIdx + 1); } }
   // HUD
-  hud('wave', `🌊 Wave ${Math.max(1, waveIdx + 1)} / ${WAVES.length}`);
-  hud('gold', `💰 ${gold}`); hud('sunk', `🚢 Sunk ${sunk}`);
-  hud('hull', `⚓ Hull <span class="bar"><i style="width:${Math.round(hull / MAXHULL * 100)}%"></i></span>`);
+  hud('wave', `Wave ${Math.max(1, waveIdx + 1)} / ${WAVES.length}`);
+  hud('gold', `Gold ${gold}`); hud('sunk', `Sunk ${sunk}`);
+  hud('hull', `Hull <span class="bar"><i style="width:${Math.round(hull / MAXHULL * 100)}%"></i></span>`);
   // camera
   camH += angdiff(player.heading, camH) * (1 - Math.exp(-2.4 * dt));
   const sway = Math.sin(t * 0.6) * 0.6, back = 21 + Math.abs(player.speed) * 0.12;
@@ -704,8 +704,8 @@ async function boot() {
   document.querySelector('.rg-loading').remove();
   world.start();
   await showIntro({
-    title: '⚓ Cannon Cove', tagline: 'Sink the pirate fleet. Answer to reload!', music: 'battle', color: '#ff9f5d',
-    howto: ['Sail your galleon and fire <b>broadsides</b> at enemy ships', 'When you run low, <b>RELOAD</b>: answer right for full ammo + a <b>special shot</b> (chain, fire, triple)', 'Sail into <b>💰 chests</b> and <b>🛠️ barrels</b> for gold and repairs', 'Survive 5 waves, then sink the <b>Ghost Ship</b>'],
+    title: 'Cannon Cove', tagline: 'Sink the pirate fleet. Answer to reload!', music: 'battle', color: '#ff9f5d',
+    howto: ['Sail your galleon and fire <b>broadsides</b> at enemy ships', 'When you run low, <b>RELOAD</b>: answer right for full ammo + a <b>special shot</b> (chain, fire, triple)', 'Sail into <b>chests</b> and <b>barrels</b> for gold and repairs', 'Survive 5 waves, then sink the <b>Ghost Ship</b>'],
     controls: ['<b>W S / ↑ ↓</b> sail · <b>A D / ← →</b> steer', '<b>Q</b> fire left · <b>E</b> fire right', '<b>R</b> reload (question) · <b>1-4</b> answer', 'Or click the on-screen buttons'],
   });
   intro = false; state = 'play'; camH = player.heading;

@@ -6,36 +6,37 @@
 <title>Review Games</title>
 <link rel="stylesheet" href="shared/ui.css">
 <style>
-  html, body { overflow: auto; touch-action: auto; background: #0d1226; user-select: auto; }
+  html, body { overflow: hidden; touch-action: auto; background: #0d1226; user-select: auto; }
   body { min-height: 100%; background: linear-gradient(180deg, #1a2150 0%, #0d1226 420px); }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 36px 22px 60px; }
-  header { display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 26px; }
-  h1 { margin: 0; font-size: clamp(40px, 6vw, 68px); font-weight: 900; letter-spacing: -.03em; line-height: .95; }
+  .wrap { max-width: 1600px; margin: 0 auto; padding: clamp(14px, 2.5vh, 30px) 22px clamp(10px, 1.5vh, 18px); height: 100dvh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: clamp(10px, 2vh, 22px); }
+  h1 { margin: 0; font-size: clamp(34px, 6vh, 60px); font-weight: 900; letter-spacing: -.03em; line-height: .95; }
   h1 span { color: #ffb020; }
   .sub { opacity: .75; font-size: 18px; margin-top: 8px; }
   .setbox { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .setbox select { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; max-width: 280px; }
   .setbox a { color: #ffd166; font-weight: 800; text-decoration: none; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
-  .card { position: relative; display: block; border-radius: 24px; overflow: hidden; text-decoration: none; color: #fff; min-height: 250px;
+  /* One screen, no scroll: 5 x 2 on a projector, 2 columns on phones (only phones may scroll). */
+  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(2, 1fr); gap: clamp(10px, 1.6vh, 18px); }
+  @media (max-width: 900px) { html, body { overflow: auto; } .wrap { height: auto; } .grid { grid-template-columns: repeat(2, 1fr); grid-template-rows: none; grid-auto-rows: 220px; } }
+  .card { position: relative; display: block; border-radius: 24px; overflow: hidden; text-decoration: none; color: #fff; min-height: 0;
     background: var(--bg); box-shadow: 0 14px 40px rgba(0,0,0,.35); transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .18s; isolation: isolate; }
   .card:hover, .card:focus-visible { transform: translateY(-6px) scale(1.015); box-shadow: 0 22px 60px rgba(0,0,0,.5); outline: none; }
   .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; transition: transform .4s; }
   .card:hover img { transform: scale(1.06); }
   .card .shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgba(0,0,0,.78)); z-index: -1; }
-  .card .emoji { position: absolute; top: 16px; left: 18px; font-size: 44px; filter: drop-shadow(0 4px 6px rgba(0,0,0,.4)); }
-  .card .tag { position: absolute; top: 18px; right: 16px; font-size: 12px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 999px; }
+  .card .tag { position: absolute; top: 18px; left: 16px; font-size: 12px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; background: rgba(0,0,0,.45); padding: 6px 10px; border-radius: 999px; }
   .card .txt { position: absolute; left: 18px; right: 18px; bottom: 16px; }
-  .card h2 { margin: 0; font-size: 28px; font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
-  .card p { margin: 4px 0 0; font-size: 15px; opacity: .9; line-height: 1.35; }
-  footer { margin-top: 40px; opacity: .55; font-size: 13px; }
+  .card h2 { margin: 0; font-size: clamp(20px, 3vh, 28px); font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+  .card p { margin: 4px 0 0; font-size: clamp(13px, 1.8vh, 15px); opacity: .9; line-height: 1.35; }
+  footer { margin-top: clamp(6px, 1vh, 12px); opacity: .55; font-size: 13px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div><h1>Review <span>Games</span></h1><div class="sub">Pick a game. Every right answer powers you up.</div></div>
-    <div class="setbox">Questions: <select id="set"></select><a href="editor.html">✏️ Edit sets</a></div>
+    <div class="setbox">Questions: <select id="set"></select><a href="editor.html">Edit sets</a></div>
   </header>
   <div class="grid" id="grid"></div>
   <footer>3D models: Kenney (CC0). Engine: three.js (MIT). Works best in Chrome, full screen.</footer>
@@ -43,23 +44,23 @@
 <script type="module">
 import sample from './shared/sample-questions.js';
 const GAMES = [
-  ['kart', 'Turbo Track', '🏎️', 'Racing', 'Race 3 laps. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
-  ['summit', 'Summit Scramble', '⛰️', 'Platformer', 'Jump your way up a floating mountain. Checkpoints ask, right answers give powers.', '#43cea2,#185a9d'],
-  ['defense', 'Crystal Keep', '🛡️', 'Tower Defense', 'Answer for gold, build towers, stop the UFO waves.', '#8e2de2,#4a00e0'],
-  ['space', 'Star Blaster', '🚀', 'Space Shooter', 'Blast the asteroid with the right answer. Power up and beat the boss.', '#0f0c29,#6a3093'],
-  ['runner', 'Lane Legends', '🏃', 'Runner', 'Dodge, jump, slide, and run through the right answer gate.', '#f7971e,#ffd200'],
-  ['pirate', 'Cannon Cove', '🏴‍☠️', 'Sea Battle', 'Answer to reload your cannons and sink the enemy fleet.', '#1cb5e0,#000851'],
-  ['stack', 'Sky Stack', '🏗️', 'Stacker', 'Drop blocks, build to the stars. Questions bring supply drops.', '#fc466b,#3f5efb'],
-  ['marble', 'Marble Rush', '🔮', 'Marble Roller', 'Roll down a sky course and take the fork with the right answer.', '#ee9ca7,#7b4397'],
-  ['fishing', 'Deep Cast', '🎣', 'Fishing', 'Cast, hook, and answer to reel in rare fish.', '#f2994a,#2c3e50'],
-  ['sky', 'Sky Rings', '✈️', 'Flight', 'Fly over the islands through the ring with the right answer.', '#56ccf2,#2f80ed'],
+  ['kart', 'Turbo Track', 'Racing', 'Race 3 laps. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
+  ['summit', 'Summit Scramble', 'Platformer', 'Jump your way up a floating mountain. Checkpoints ask, right answers give powers.', '#43cea2,#185a9d'],
+  ['defense', 'Crystal Keep', 'Tower Defense', 'Answer for gold, build towers, stop the UFO waves.', '#8e2de2,#4a00e0'],
+  ['space', 'Star Blaster', 'Space Shooter', 'Blast the asteroid with the right answer. Power up and beat the boss.', '#0f0c29,#6a3093'],
+  ['runner', 'Lane Legends', 'Runner', 'Dodge, jump, slide, and run through the right answer gate.', '#f7971e,#ffd200'],
+  ['pirate', 'Cannon Cove', 'Sea Battle', 'Answer to reload your cannons and sink the enemy fleet.', '#1cb5e0,#000851'],
+  ['stack', 'Sky Stack', 'Stacker', 'Drop blocks, build to the stars. Questions bring supply drops.', '#fc466b,#3f5efb'],
+  ['marble', 'Marble Rush', 'Marble Roller', 'Roll down a sky course and take the fork with the right answer.', '#ee9ca7,#7b4397'],
+  ['fishing', 'Deep Cast', 'Fishing', 'Cast, hook, and answer to reel in rare fish.', '#f2994a,#2c3e50'],
+  ['sky', 'Sky Rings', 'Flight', 'Fly over the islands through the ring with the right answer.', '#56ccf2,#2f80ed'],
 ];
 const grid = document.getElementById('grid');
-for (const [slug, name, emoji, tag, desc, grad] of GAMES) {
+for (const [slug, name, tag, desc, grad] of GAMES) {
   const a = document.createElement('a');
   a.className = 'card'; a.href = `games/${slug}/index.html`;
   a.style.setProperty('--bg', `linear-gradient(135deg, ${grad})`);
-  a.innerHTML = `<img src="assets/thumbs/${slug}.jpg" alt="" onerror="this.remove()"><div class="shade"></div><div class="emoji">${emoji}</div><div class="tag">${tag}</div><div class="txt"><h2>${name}</h2><p>${desc}</p></div>`;
+  a.innerHTML = `<img src="assets/thumbs/${slug}.jpg" alt="" onerror="this.remove()"><div class="shade"></div><div class="tag">${tag}</div><div class="txt"><h2>${name}</h2><p>${desc}</p></div>`;
   grid.append(a);
 }
 const sets = JSON.parse(localStorage.getItem('rg.sets') || '{}');

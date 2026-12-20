@@ -345,8 +345,8 @@ const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${
 const evs = [];
 
 function hudUpdate() {
-  hud('time', `⏱ ${fmt(st.raceT + st.penalty)}`);
-  hud('gems', `💎 ${st.gems}`);
+  hud('time', `Time ${fmt(st.raceT + st.penalty)}`);
+  hud('gems', `Gems ${st.gems}`);
   forkEl.textContent = `Fork ${Math.min(st.fork + 1, FORKS)} / ${FORKS}`;
 }
 
@@ -365,7 +365,7 @@ function resolveFork(f, lane) {
   forkState[f].done = true; st.fork = f + 1; st.hideT = 2.4;
   quiz.record(q, ok);
   if (ok) {
-    sfx('correct'); toast('Correct! ✔', { size: 'big', color: '#5dff8a' }); shake(0.15);
+    sfx('correct'); toast('Correct!', { size: 'big', color: '#5dff8a' }); shake(0.15);
     fx.burst(ballPos(), { color: 0x5dff8a, count: 40, speed: 9, size: 0.35, life: 0.9, gravity: 6 });
   } else {
     sfx('wrong'); toast(`Answer: ${q.choices[q.answer]}`, { size: 'small', color: '#ffd0d0', ms: 2800 });

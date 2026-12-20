@@ -61,10 +61,10 @@ const place = (name, scale, x = 0, y = 0, z = 0) => { const o = P[name].clone();
 
 // ---------- Tower / enemy data ----------
 const TOWERS = {
-  cannon: { name: 'Pulse Turret', icon: '🔫', cost: 50, color: 0xffd34d, desc: 'Fast, steady fire', range: 5.2, dmg: 9, rate: 0.42, speed: 28, target: 'first', stack: ['tower-round-base', 'tower-round-bottom-a', 'tower-round-middle-a', 'tower-round-top-a'] },
-  catapult: { name: 'Boulder Lobber', icon: '💥', cost: 90, color: 0xff8a3d, desc: 'Slow, big splash', range: 6.6, dmg: 34, rate: 1.9, splash: 2.5, speed: 11, target: 'first', stack: ['tower-square-bottom-a', 'tower-square-middle-a', 'tower-square-middle-b', 'tower-square-top-a'] },
-  frost: { name: 'Frost Spire', icon: '❄️', cost: 70, color: 0x66e0ff, desc: 'Slows nearby UFOs', range: 5.0, dmg: 4, rate: 0.75, slow: 0.55, slowDur: 2.6, slowR: 1.9, speed: 20, target: 'first', stack: ['tower-round-base', 'tower-round-bottom-c', 'tower-round-middle-c', 'tower-round-top-c'] },
-  ballista: { name: 'Bolt Ballista', icon: '🏹', cost: 120, color: 0xc77dff, desc: 'Long range sniper', range: 9.5, dmg: 75, rate: 2.0, speed: 46, target: 'strong', stack: ['tower-square-bottom-b', 'tower-square-middle-b', 'tower-square-middle-c', 'tower-square-top-b'] },
+  cannon: { name: 'Pulse Turret', icon: '', cost: 50, color: 0xffd34d, desc: 'Fast, steady fire', range: 5.2, dmg: 9, rate: 0.42, speed: 28, target: 'first', stack: ['tower-round-base', 'tower-round-bottom-a', 'tower-round-middle-a', 'tower-round-top-a'] },
+  catapult: { name: 'Boulder Lobber', icon: '', cost: 90, color: 0xff8a3d, desc: 'Slow, big splash', range: 6.6, dmg: 34, rate: 1.9, splash: 2.5, speed: 11, target: 'first', stack: ['tower-square-bottom-a', 'tower-square-middle-a', 'tower-square-middle-b', 'tower-square-top-a'] },
+  frost: { name: 'Frost Spire', icon: '', cost: 70, color: 0x66e0ff, desc: 'Slows nearby UFOs', range: 5.0, dmg: 4, rate: 0.75, slow: 0.55, slowDur: 2.6, slowR: 1.9, speed: 20, target: 'first', stack: ['tower-round-base', 'tower-round-bottom-c', 'tower-round-middle-c', 'tower-round-top-c'] },
+  ballista: { name: 'Bolt Ballista', icon: '', cost: 120, color: 0xc77dff, desc: 'Long range sniper', range: 9.5, dmg: 75, rate: 2.0, speed: 46, target: 'strong', stack: ['tower-square-bottom-b', 'tower-square-middle-b', 'tower-square-middle-c', 'tower-square-top-b'] },
 };
 const TKEYS = Object.keys(TOWERS);
 const PH = { 'tower-round-base': 0.21, 'tower-round-bottom-a': 0.6, 'tower-round-bottom-c': 0.6, 'tower-round-middle-a': 0.6, 'tower-round-middle-c': 0.6, 'tower-round-top-a': 0.5, 'tower-round-top-c': 0.53,
@@ -78,11 +78,11 @@ const upCost = t => Math.round(TOWERS[t.type].cost * (t.lv === 1 ? 0.7 : 1.1));
 const sellVal = t => Math.floor(t.invest * 0.7);
 
 const ENEMY = {
-  grunt: { m: 'enemy-ufo-a', icon: '🛸', s: 1.15, hp: 60, speed: 2.0, gold: 5, dmg: 1, tint: null },
-  scout: { m: 'enemy-ufo-c', icon: '💨', s: 0.95, hp: 32, speed: 3.5, gold: 4, dmg: 1, tint: 0xffe08a },
-  tank: { m: 'enemy-ufo-b', icon: '🛡️', s: 1.6, hp: 240, speed: 1.25, gold: 14, dmg: 3, tint: 0x8fb0ff },
-  swarm: { m: 'enemy-ufo-d', icon: '🐝', s: 0.7, hp: 16, speed: 2.7, gold: 2, dmg: 1, tint: 0xff9be0 },
-  boss: { m: 'enemy-ufo-b-weapon', icon: '👾', s: 2.9, hp: 1800, speed: 0.95, gold: 120, dmg: 10, tint: 0xff5a5a },
+  grunt: { name: 'Saucers', m: 'enemy-ufo-a', icon: '', s: 1.15, hp: 60, speed: 2.0, gold: 5, dmg: 1, tint: null },
+  scout: { name: 'Scouts', m: 'enemy-ufo-c', icon: '', s: 0.95, hp: 32, speed: 3.5, gold: 4, dmg: 1, tint: 0xffe08a },
+  tank: { name: 'Heavies', m: 'enemy-ufo-b', icon: '', s: 1.6, hp: 240, speed: 1.25, gold: 14, dmg: 3, tint: 0x8fb0ff },
+  swarm: { name: 'Swarmers', m: 'enemy-ufo-d', icon: '', s: 0.7, hp: 16, speed: 2.7, gold: 2, dmg: 1, tint: 0xff9be0 },
+  boss: { name: 'Mothership', m: 'enemy-ufo-b-weapon', icon: '', s: 2.9, hp: 1800, speed: 0.95, gold: 120, dmg: 10, tint: 0xff5a5a },
 };
 // [type, count, gap seconds]; groups play one after another
 const WAVES = [
@@ -97,7 +97,7 @@ const WAVES = [
   [['grunt', 20, 0.6], ['tank', 8, 1.4], ['swarm', 30, 0.25]],
   [['grunt', 10, 0.7], ['tank', 6, 1.5], ['boss', 1, 1], ['swarm', 25, 0.3]],
 ];
-const waveSummary = w => { const m = {}; for (const [t, n] of WAVES[w]) m[t] = (m[t] || 0) + n; return Object.entries(m).map(([t, n]) => `${ENEMY[t].icon}×${n}`).join(' '); };
+const waveSummary = w => { const m = {}; for (const [t, n] of WAVES[w]) m[t] = (m[t] || 0) + n; return Object.entries(m).map(([t, n]) => `${ENEMY[t].name || t} x${n}`).join(' '); };
 
 // ---------- Scenery ----------
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshStandardMaterial({ color: 0x3f7d3c, roughness: 1 }));
@@ -271,13 +271,13 @@ function refreshPanel() {
   if (!sel) { panel.className = ''; panel.innerHTML = ''; return; }
   if (sel.kind === 'cell') {
     panel.innerHTML = TKEYS.map((t, i) => { const d = TOWERS[t], ok = S.gold >= d.cost;
-      return `<div class="card ${ok ? '' : 'off'}" data-build="${t}" style="--k:#${d.color.toString(16).padStart(6, '0')}"><div class="ic">${d.icon}</div><div class="nm">${d.name}</div><div class="ds">${d.desc}</div><div class="co">🪙 ${d.cost} <span style="opacity:.5;font-size:12px">[${i + 1}]</span></div></div>`; }).join('');
+      return `<div class="card ${ok ? '' : 'off'}" data-build="${t}" style="--k:#${d.color.toString(16).padStart(6, '0')}"><div class="nm">${d.name}</div><div class="ds">${d.desc}</div><div class="co">${d.cost} gold <span style="opacity:.5;font-size:12px">[${i + 1}]</span></div></div>`; }).join('');
   } else {
     const t = sel.tower, d = TOWERS[t.type], s = tstats(t), maxed = t.lv >= 3, free = S.freeUpgrades > 0, uc = upCost(t), ok = free || S.gold >= uc;
-    panel.innerHTML = `<div class="card info"><h4>${d.icon} ${d.name} · Lv ${t.lv}${maxed ? ' (MAX)' : ''}</h4><p>Damage ${Math.round(s.dmg)}${s.splash ? ' (splash)' : ''} · ${(1 / s.rate).toFixed(1)} shots/s</p><p>Range ${(s.range / TILE).toFixed(1)} tiles${d.slow ? ` · slows to ${Math.round(s.slow * 100)}%` : ''}</p></div>
-      ${maxed ? '' : `<div class="card act ${ok ? '' : 'off'}" data-act="up"><div class="ic">⬆️</div><div class="nm">Upgrade</div><div class="co">${free ? '🎁 FREE' : '🪙 ' + uc} <span style="opacity:.5;font-size:12px">[U]</span></div></div>`}
-      <div class="card" data-act="sell"><div class="ic">💰</div><div class="nm">Sell</div><div class="co">+${sellVal(t)}</div></div>
-      <div class="card" data-act="close"><div class="ic">✖</div><div class="nm">Close</div></div>`;
+    panel.innerHTML = `<div class="card info"><h4>${d.name} · Lv ${t.lv}${maxed ? ' (MAX)' : ''}</h4><p>Damage ${Math.round(s.dmg)}${s.splash ? ' (splash)' : ''} · ${(1 / s.rate).toFixed(1)} shots/s</p><p>Range ${(s.range / TILE).toFixed(1)} tiles${d.slow ? ` · slows to ${Math.round(s.slow * 100)}%` : ''}</p></div>
+      ${maxed ? '' : `<div class="card act ${ok ? '' : 'off'}" data-act="up"><div class="nm">Upgrade</div><div class="co">${free ? 'FREE' : uc + ' gold'} <span style="opacity:.5;font-size:12px">[U]</span></div></div>`}
+      <div class="card" data-act="sell"><div class="nm">Sell</div><div class="co">+${sellVal(t)}</div></div>
+      <div class="card" data-act="close"><div class="nm">Close</div></div>`;
   }
   panel.className = 'show';
 }
@@ -394,7 +394,7 @@ function kill(e) {
   addGold(e.T.gold, p.clone().setY(p.y + 0.8), false);
   sfxThrottle(big ? 'boom' : 'hit', 90); shake(big ? 0.5 : 0.07);
   blast(p, big ? 2.2 : 1.0, 0xffb347);
-  if (e.type === 'boss') { toast('👾 BOSS DEFEATED!', { color: '#ffd34d' }); shake(1.0); }
+  if (e.type === 'boss') { toast('BOSS DEFEATED!', { color: '#ffd34d' }); shake(1.0); }
   scene.remove(e.g); enemies.splice(enemies.indexOf(e), 1);
 }
 const blasts = [], blastGeo = new THREE.SphereGeometry(1, 14, 10);
@@ -493,15 +493,15 @@ function startWave() {
   for (const [type, n, gap] of WAVES[S.wave - 1]) { for (let i = 0; i < n; i++) spawnQueue.push({ t: t0 + i * gap, type }); t0 += n * gap + 1.2; }
   spawnT = 0; spawnI = 0;
   select(null); sfx('whoosh');
-  toast(S.wave === WAVES_N ? '⚠️ FINAL WAVE!' : `WAVE ${S.wave}`, { color: S.wave === WAVES_N ? '#ff5a5a' : '#ffffff' });
-  if (S.wave === WAVES_N) { setTimeout(() => toast('👾 Boss incoming!', { size: 'big', color: '#ff9a9a' }), 1300); }
+  toast(S.wave === WAVES_N ? 'FINAL WAVE!' : `WAVE ${S.wave}`, { color: S.wave === WAVES_N ? '#ff5a5a' : '#ffffff' });
+  if (S.wave === WAVES_N) { setTimeout(() => toast('Boss incoming!', { size: 'big', color: '#ff9a9a' }), 1300); }
   hint();
 }
 async function waveCleared() {
   waveClearedHandled = true; waveActive = false; bonusPending = true;
   const bonus = 20 + S.wave * 6; addGold(bonus, null, true); sfx('win');
   if (S.wave >= WAVES_N) { finish(true); return; }
-  toast(`WAVE ${S.wave} CLEARED  +${bonus}🪙`, { color: '#7dff9a' });
+  toast(`WAVE ${S.wave} CLEARED  +${bonus} gold`, { color: '#7dff9a' });
   await new Promise(r => setTimeout(r, 1300));
   if (over) return;
   await askForGold(true);
@@ -517,10 +517,10 @@ async function askForGold(auto) {
   const pos = tgtPos({ pos: crystalPos, hover: 1 });
   if (res.correct) {
     const g = goldFor(quiz.stats.streak) + (auto ? 30 : 0);
-    addGold(g, null, true); sfx('coin'); toast(`+${g} 🪙`, { color: '#ffd34d', size: 'big' });
-    if (auto) { S.freeUpgrades++; toast('🎁 Free upgrade!', { size: 'small', color: '#7dff9a' }); }
+    addGold(g, null, true); sfx('coin'); toast(`+${g} gold`, { color: '#ffd34d', size: 'big' });
+    if (auto) { S.freeUpgrades++; toast('Free upgrade!', { size: 'small', color: '#7dff9a' }); }
     fx.burst(pos.clone().setY(3), { color: 0xffd34d, count: 60, speed: 8, size: 1.4, life: 1 });
-  } else { addGold(8, null, true); toast('+8 🪙 for trying', { size: 'small', color: '#ffd0d0' }); }
+  } else { addGold(8, null, true); toast('+8 gold for trying', { size: 'small', color: '#ffd0d0' }); }
   if (!auto) askCd = ASK_COOLDOWN;
   panelKey = '';
 }
@@ -533,7 +533,7 @@ function leak(e) {
   shake(0.55); sfx('hit'); fx.burst(crystalPos.clone().setY(1.8), { color: 0xff5a7a, count: 40, speed: 7, size: 1.5, life: 0.7 });
   shield.material.opacity = 0.7; shield.material.color.set(0xff6a8a);
   const h = $('hurt'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 120);
-  floatText(crystalPos.clone().setY(3.4), '-' + e.T.dmg + ' 💎', '#ff8a9a');
+  floatText(crystalPos.clone().setY(3.4), '-' + e.T.dmg + ' HP', '#ff8a9a');
   scene.remove(e.g); enemies.splice(enemies.indexOf(e), 1); e.dead = true;
   if (S.hp <= 0) finish(false);
 }
@@ -541,8 +541,8 @@ function finish(win) {
   if (over) return; over = true; world.paused = false;
   if (!win) {
     for (let i = 0; i < 6; i++) setTimeout(() => { fx.burst(crystalPos.clone().setY(1.5), { color: 0x66ddff, count: 60, speed: 10, size: 2, life: 1.2 }); shake(0.8); sfx('boom'); }, i * 160);
-    crystalGroup.visible = false; toast('💥 THE CRYSTAL SHATTERED', { color: '#ff7a8a' });
-  } else toast('🏆 KEEP DEFENDED!', { color: '#ffd34d' });
+    crystalGroup.visible = false; toast('THE CRYSTAL SHATTERED', { color: '#ff7a8a' });
+  } else toast('KEEP DEFENDED!', { color: '#ffd34d' });
   setTimeout(() => showResults({
     title: win ? 'Crystal Saved!' : 'Crystal Broken', score: S.kills + S.hp, stats: quiz.stats, win,
     lines: [`UFOs defeated: ${S.kills}`, `Crystal HP left: ${S.hp}/${CRYSTAL_HP}`, `Waves survived: ${win ? WAVES_N : Math.max(0, S.wave - 1)}/${WAVES_N}`],
@@ -554,17 +554,17 @@ $('askBtn').onclick = () => { if (!intro && !over) askForGold(false); };
 $('startBtn').onclick = () => startWave();
 $('speedBtn').onclick = () => toggleSpeed();
 function updateUI() {
-  hud('wave', `🌊 Wave ${S.wave}/${WAVES_N}`);
-  hud('gold', `🪙 ${Math.floor(S.gold)}`);
-  hud('hp', `💎 Crystal ${S.hp}/${CRYSTAL_HP}`);
-  hud('kills', `🛸 Defeated ${S.kills}`);
+  hud('wave', `Wave ${S.wave}/${WAVES_N}`);
+  hud('gold', `Gold ${Math.floor(S.gold)}`);
+  hud('hp', `Crystal ${S.hp}/${CRYSTAL_HP}`);
+  hud('kills', `Defeated ${S.kills}`);
   const sb = $('startBtn'), nextW = S.wave;
   if (waveActive) { sb.disabled = true; sb.innerHTML = `Wave ${S.wave}<small>${enemies.length + (spawnQueue.length - spawnI)} UFOs left</small>`; }
   else if (S.wave >= WAVES_N) { sb.disabled = true; sb.innerHTML = 'Done!'; }
-  else { sb.disabled = asking || over || bonusPending; sb.innerHTML = `▶ Start wave ${nextW + 1}<small>${waveSummary(nextW)} · Space</small>`; }
-  $('speedBtn').innerHTML = `⏩ ${S.speed}x<small>X</small>`;
+  else { sb.disabled = asking || over || bonusPending; sb.innerHTML = `Start wave ${nextW + 1}<small>${waveSummary(nextW)} · Space</small>`; }
+  $('speedBtn').innerHTML = `Speed ${S.speed}x<small>X</small>`;
   const ab = $('askBtn'); ab.classList.toggle('ready', askCd <= 0); ab.querySelector('.cd').style.width = askCd > 0 ? (askCd / ASK_COOLDOWN * 100) + '%' : '0';
-  $('gift').classList.toggle('show', S.freeUpgrades > 0); $('gift').textContent = `🎁 ${S.freeUpgrades} free upgrade${S.freeUpgrades > 1 ? 's' : ''} ready!`;
+  $('gift').classList.toggle('show', S.freeUpgrades > 0); $('gift').textContent = `${S.freeUpgrades} free upgrade${S.freeUpgrades > 1 ? 's' : ''} ready!`;
   refreshPanel();
 }
 

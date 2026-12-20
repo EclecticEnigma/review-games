@@ -81,7 +81,7 @@ export function createQuiz(world) {
   let streakEl;
   function updateStreak() {
     if (!streakEl) { streakEl = el('div', 'rg-streak'); document.body.append(streakEl); }
-    streakEl.innerHTML = stats.streak >= 2 ? `🔥 ${stats.streak} streak` : '';
+    streakEl.innerHTML = stats.streak >= 2 ? `${stats.streak} streak` : '';
     streakEl.classList.toggle('hot', stats.streak >= 5);
   }
   return quiz;
@@ -101,7 +101,7 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       <div class="rg-cols"><div><h3>How to play</h3><ul>${howto.map(h => `<li>${h}</li>`).join('')}</ul></div>
       <div><h3>Controls</h3><ul>${controls.map(h => `<li>${h}</li>`).join('')}</ul></div></div>
       <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div>
-      <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start ▶</button></div></div>`;
+      <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div>`;
     document.body.append(ov);
     const go = () => { unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(); };
     const onKey = e => { if (e.code === 'Enter' || e.code === 'Space') go(); };
@@ -117,11 +117,11 @@ export function showResults({ title = 'Finished!', score = null, stats, lines = 
   const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 40 ? 1 : 0;
   const ov = el('div', 'rg-overlay');
   ov.innerHTML = `<div class="rg-introcard rg-pop results"><div class="rg-gametitle">${title}</div>
-    <div class="rg-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</span>`).join('')}</div>
+    <div class="rg-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M12 2l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 18l-6.4 3.6L7 14.5 1.7 9.5l7.2-.9z"/></svg></span>`).join('')}</div>
     ${score != null ? `<div class="rg-bigscore">${score.toLocaleString()}</div>` : ''}
     ${lines.map(l => `<div class="rg-line">${l}</div>`).join('')}
     <div class="rg-statrow"><div><b>${stats.correct}/${total}</b>correct</div><div><b>${pct}%</b>accuracy</div><div><b>${stats.best}</b>best streak</div></div>
-    <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go" onclick="location.reload()">Play again ↻</button></div></div>`;
+    <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go" onclick="location.reload()">Play again</button></div></div>`;
   document.body.append(ov);
 }
 
@@ -142,14 +142,15 @@ export function toast(text, { size = 'big', ms = 1200, color } = {}) {
   document.body.append(t); setTimeout(() => t.remove(), ms);
 }
 
+const snd = () => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/>'+(isMuted()?'<path d="M16 9l6 6M22 9l-6 6"/>':'<path d="M16 8.5a5 5 0 010 7M19 6a9 9 0 010 12"/>')+'</svg>';
 function addTopBar() {
   if (document.querySelector('.rg-top')) return;
   const bar = el('div', 'rg-top');
-  const m = el('button', 'rg-icon', isMuted() ? '🔇' : '🔊'); m.title = 'Sound';
-  m.onclick = () => { setMuted(!isMuted()); m.textContent = isMuted() ? '🔇' : '🔊'; };
-  const f = el('button', 'rg-icon', '⛶'); f.title = 'Full screen';
+  const m = el('button', 'rg-icon'); m.innerHTML = snd(); m.title = 'Sound';
+  m.onclick = () => { setMuted(!isMuted()); m.innerHTML = snd(); };
+  const f = el('button', 'rg-icon'); f.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'; f.title = 'Full screen';
   f.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
-  const h = el('a', 'rg-icon', '⌂'); h.href = '../../index.html'; h.title = 'All games';
+  const h = el('a', 'rg-icon'); h.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>'; h.href = '../../index.html'; h.title = 'All games';
   bar.append(m, f, h); document.body.append(bar);
 }
 

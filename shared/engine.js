@@ -5,12 +5,48 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 export { THREE };
 
-const LOW = new URLSearchParams(location.search).has('low') || /Mobi|Android|CrOS/i.test(navigator.userAgent);
+const QS = new URLSearchParams(location.search);
+const LOW = QS.has('low') || /Mobi|Android|CrOS/i.test(navigator.userAgent);
+
+// Per-game look: colour grade + sky detail, picked from the games/<slug>/ folder so each game has its own mood.
+// sat/contrast: 1 = unchanged. lift tints shadows, gain tints highlights (rgb multipliers). vig = vignette strength. clouds = sky cloud amount.
+const LOOKS = {
+  kart:    { sat: 1.15, contrast: 1.08, lift: [1.0, 0.98, 1.04], gain: [1.05, 1.0, 0.94], vig: 0.35, clouds: 0.8 },
+  summit:  { sat: 1.12, contrast: 1.06, lift: [0.96, 1.02, 1.04], gain: [1.03, 1.02, 0.96], vig: 0.3, clouds: 1.0 },
+  defense: { sat: 1.08, contrast: 1.14, lift: [1.04, 0.96, 1.1], gain: [1.04, 1.0, 0.95], vig: 0.5, clouds: 0.4 },
+  space:   { sat: 1.12, contrast: 1.16, lift: [0.92, 1.02, 1.1], gain: [1.08, 1.0, 0.9], vig: 0.6, clouds: 0 },
+  runner:  { sat: 1.14, contrast: 1.08, lift: [1.02, 0.98, 1.0], gain: [1.07, 1.02, 0.9], vig: 0.4, clouds: 0.6 },
+  pirate:  { sat: 1.1, contrast: 1.1, lift: [0.94, 1.0, 1.06], gain: [1.07, 1.02, 0.92], vig: 0.4, clouds: 0.9 },
+  stack:   { sat: 1.1, contrast: 1.06, lift: [1.0, 1.0, 1.05], gain: [1.03, 1.0, 0.98], vig: 0.3, clouds: 1.0 },
+  marble:  { sat: 1.06, contrast: 1.05, lift: [1.02, 0.99, 1.04], gain: [1.02, 1.0, 1.0], vig: 0.25, clouds: 0.7 },
+  fishing: { sat: 1.1, contrast: 1.07, lift: [0.97, 1.0, 1.04], gain: [1.08, 1.02, 0.92], vig: 0.35, clouds: 0.9 },
+  sky:     { sat: 1.08, contrast: 1.04, lift: [0.98, 1.0, 1.04], gain: [1.03, 1.01, 0.97], vig: 0.22, clouds: 1.0 },
+};
+const SLUG = (location.pathname.match(/games\/([a-z0-9-]+)\//) || [])[1];
+const DEFAULT_LOOK = { sat: 1.08, contrast: 1.06, lift: [1, 1, 1.03], gain: [1.03, 1.0, 0.97], vig: 0.3, clouds: 0.8 };
+
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, contrast: { value: 1 }, lift: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, vig: { value: 0.3 }, aspect: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float sat, contrast, vig, aspect; uniform vec3 lift, gain; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c = (c - 0.5) * contrast + 0.5;
+      c *= mix(lift, gain, smoothstep(0.0, 1.0, l));
+      vec2 d = (vUv - 0.5) * vec2(aspect, 1.0);
+      c *= 1.0 - vig * smoothstep(0.35, 1.05, length(d));
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
 
 /**
  * createWorld({ sky:[top,bottom], fog:[color,near,far], bloom:{strength,radius,threshold}, shadows, fov })
@@ -27,7 +63,7 @@ export function createWorld(opts = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = opts.exposure ?? 0.95;
   renderer.shadowMap.enabled = opts.shadows !== false;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -49,7 +85,8 @@ export function createWorld(opts = {}) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
 
-  const sky = makeSky(opts.sky ?? [0x3a7bd5, 0xbfe6ff]);
+  const look = { ...DEFAULT_LOOK, ...(LOOKS[SLUG] || {}), ...(opts.look || {}) };
+  const sky = makeSky(opts.sky ?? [0x3a7bd5, 0xbfe6ff], look.clouds);
   scene.add(sky);
   if (opts.fog !== false) {
     const [fc, near, far] = opts.fog ?? [opts.sky?.[1] ?? 0xbfe6ff, 60, 260];
@@ -58,11 +95,24 @@ export function createWorld(opts = {}) {
 
   let composer = null;
   if (opts.bloom !== false && !LOW) {
-    composer = new EffectComposer(renderer);
+    // MSAA on the composer target: without it the post chain drops the renderer's antialiasing and edges look jagged.
+    const rt = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 });
+    composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
+    if (opts.ao !== false && !QS.has('noao')) {
+      // Soft contact shadows where models meet the ground and each other; makes the flat Kenney models read as solid.
+      const ao = new GTAOPass(scene, camera, innerWidth, innerHeight, undefined, { radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12 });
+      ao.blendIntensity = opts.aoStrength ?? 0.8;
+      composer.addPass(ao);
+    }
     const b = opts.bloom ?? {};
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), b.strength ?? 0.35, b.radius ?? 0.5, b.threshold ?? 1.0));
     composer.addPass(new OutputPass());
+    const grade = new ShaderPass(GradeShader);
+    const u = grade.uniforms;
+    u.sat.value = look.sat; u.contrast.value = look.contrast; u.lift.value.set(...look.lift); u.gain.value.set(...look.gain); u.vig.value = look.vig; u.aspect.value = innerWidth / innerHeight;
+    composer.addPass(grade);
+    composer.grade = grade;
   }
 
   addEventListener('resize', () => {
@@ -70,6 +120,7 @@ export function createWorld(opts = {}) {
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
     composer?.setSize(innerWidth, innerHeight);
+    if (composer?.grade) composer.grade.uniforms.aspect.value = innerWidth / innerHeight;
   });
 
   const updates = new Set();
@@ -85,6 +136,9 @@ export function createWorld(opts = {}) {
         const now = performance.now(), dt = Math.min((now - last) / 1000, 0.05); last = now;
         if (!world.paused) { world.time += dt; for (const fn of updates) fn(dt, world.time); }
         sky.position.copy(camera.position);
+        sky.material.uniforms.sunDir.value.copy(sun.position).sub(sun.target.position).normalize();
+        sky.material.uniforms.sunCol.value.copy(sun.color);
+        sky.material.uniforms.time.value = world.time;
         composer ? composer.render() : renderer.render(scene, camera);
       });
     },
@@ -92,12 +146,32 @@ export function createWorld(opts = {}) {
   return world;
 }
 
-function makeSky([top, bottom]) {
+function makeSky([top, bottom], clouds = 0.8) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) } },
+    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) }, sunDir: { value: new THREE.Vector3(0.5, 0.7, 0.4) }, sunCol: { value: new THREE.Color(0xfff1d6) }, clouds: { value: clouds }, time: { value: 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y*1.4+0.25,0.,1.); gl_FragColor = vec4(mix(bottom, top, pow(h,0.8)),1.); }',
+    // Gradient + sun glow + soft drifting clouds (cheap value-noise fbm on the upper dome).
+    fragmentShader: `uniform vec3 top, bottom, sunDir, sunCol; uniform float clouds, time; varying vec3 vP;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+      float fbm(vec2 p){ float v = 0., a = .5; for (int k = 0; k < 4; k++) { v += a*noise(p); p *= 2.03; a *= .5; } return v; }
+      void main(){
+        vec3 d = normalize(vP);
+        float h = clamp(d.y*1.4+0.25, 0., 1.);
+        vec3 c = mix(bottom, top, pow(h, 0.8));
+        float s = max(dot(d, normalize(sunDir)), 0.);
+        c += sunCol * (pow(s, 6.) * 0.18 + pow(s, 64.) * 0.5);
+        if (clouds > 0. && d.y > 0.02) {
+          vec2 uv = d.xz / (d.y + 0.15) * 1.6 + vec2(time * 0.006, 0.);
+          float n = smoothstep(0.52, 0.8, fbm(uv));
+          float fade = smoothstep(0.02, 0.25, d.y);
+          vec3 cc = mix(bottom, vec3(1.), 0.75) + sunCol * pow(s, 4.) * 0.15;
+          c = mix(c, cc, n * fade * clouds * 0.7);
+        }
+        gl_FragColor = vec4(c, 1.);
+      }`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), mat);
   m.renderOrder = -1;

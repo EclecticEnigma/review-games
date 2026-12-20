@@ -9,7 +9,7 @@
   #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; z-index: 12; align-items: stretch; }
   .tbtn { border: 0; border-radius: 16px; padding: 10px 18px; min-height: 56px; font-size: 18px; font-weight: 900; color: #fff; cursor: pointer; box-shadow: 0 5px 0 rgba(0,0,0,.4);
     background: #3a86ff; text-align: center; line-height: 1.15; position: relative; overflow: hidden; transition: filter .15s, transform .08s; }
-  .tbtn small { display: block; font-size: 12px; font-weight: 700; opacity: .85; }
+  .tbtn small { display: block; font-size: 13px; font-weight: 800; }
   .tbtn:hover:not(:disabled) { filter: brightness(1.12); }
   .tbtn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
   .tbtn:disabled { filter: grayscale(.7) brightness(.7); cursor: default; }
@@ -43,12 +43,12 @@
 <div class="rg-loading">Loading Crystal Keep…</div>
 <div id="hurt"></div>
 <div id="hint"></div>
-<div id="gift">🎁 Free upgrade ready!</div>
+<div id="gift">Free upgrade ready!</div>
 <div id="panel"></div>
 <div id="bar">
-  <button class="tbtn" id="askBtn">💡 Answer for gold<small>Q</small><span class="cd"></span></button>
-  <button class="tbtn" id="startBtn">▶ Start wave<small>Space</small></button>
-  <button class="tbtn" id="speedBtn">⏩ 1x<small>X</small></button>
+  <button class="tbtn" id="askBtn">Answer for gold<small>Q</small><span class="cd"></span></button>
+  <button class="tbtn" id="startBtn">Start wave<small>Space</small></button>
+  <button class="tbtn" id="speedBtn">1x<small>X</small></button>
 </div>
 <script type="module" src="game.js"></script>
 </body>

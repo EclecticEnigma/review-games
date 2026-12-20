@@ -10,8 +10,8 @@
   #meter .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 9px; background: linear-gradient(0deg,#5dff8a,#ffd34d,#ff7a5c); height: 0; }
   #meter .mk { position: absolute; left: -5px; width: 24px; height: 4px; border-radius: 2px; background: #fff; opacity: .8; }
   #meter .mk.done { background: #5dff8a; opacity: 1; }
-  #meter .you { position: absolute; left: -9px; width: 32px; height: 32px; margin-bottom: -16px; font-size: 24px; text-align: center; line-height: 32px; transition: bottom .1s; }
-  #meter .top { position: absolute; top: -26px; left: -8px; font-size: 22px; }
+  #meter .you { position: absolute; left: -9px; width: 22px; height: 22px; left: -4px; margin-bottom: -11px; border-radius: 50%; background: #fff; border: 4px solid #5dff8a; box-shadow: 0 0 10px rgba(0,0,0,.5); box-sizing: border-box; transition: bottom .1s; }
+  #meter .top { position: absolute; top: -4px; left: -5px; width: 24px; height: 4px; border-radius: 2px; background: #ffd34d; }
   #hint { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; font-weight: 800; font-size: 14px; opacity: .75; text-shadow: 0 2px 0 rgba(0,0,0,.5); pointer-events: none; }
   @media (pointer: coarse) { #hint { display: none; } }
   @media (max-width: 640px) { #meter { top: 70px; bottom: 200px; right: 8px; } }
@@ -19,7 +19,7 @@
 </head>
 <body>
 <div class="rg-loading">Loading Summit Scramble…</div>
-<div id="meter"><div class="top">🏔️</div><div class="fill"></div><div class="you">🧗</div></div>
+<div id="meter"><div class="top"></div><div class="fill"></div><div class="you"></div></div>
 <div id="hint">Q / E or drag: turn camera</div>
 <script type="module" src="game.js"></script>
 </body>

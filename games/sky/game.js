@@ -369,10 +369,10 @@ function resolve(C, hitRing) {
   if (ok) {
     P.mult = Math.min(P.mult + 1, 6); const gain = 1000 * P.mult; addScore(gain); P.boost = 100; P.lock = false; P.sparkle = 3.5; P.fov = 10;
     sfx('correct'); sfx('whoosh'); fx.burst(hitRing.c, { color: 0x5dff8a, count: 90, speed: 22, size: 1.1, life: 1, gravity: 3 }); fx.burst(hitRing.c, { color: 0xffe14d, count: 50, speed: 14, size: 0.9, life: 1.2, gravity: 1 });
-    toast(`+${gain.toLocaleString()}  ×${P.mult}`, { color: '#5dff8a' }); banner('✔ ' + ans, 2200);
+    toast(`+${gain.toLocaleString()}  ×${P.mult}`, { color: '#5dff8a' }); banner('Correct: ' + ans, 2200);
   } else {
     P.mult = 1; sfx('wrong'); shake(0.35);
-    toast(hitRing ? 'Not quite!' : 'Missed it!', { size: 'big', color: '#ff7b7b' }); banner('✘ The answer: ' + ans, 4200);
+    toast(hitRing ? 'Not quite!' : 'Missed it!', { size: 'big', color: '#ff7b7b' }); banner('The answer: ' + ans, 4200);
   }
   kCur++;
   if (kCur >= Q_TOTAL) startFinale();
@@ -409,11 +409,11 @@ function fireworks(dt) {
 // ---------- HUD ----------
 const arrowEl = $('arrow'), wpEl = $('wp'), boostEl = $('boost');
 function updateHud() {
-  hud('score', `⭐ ${P.score.toLocaleString()}`);
-  hud('mult', `✖ ${P.mult} <small style="opacity:.7;font-size:14px">multiplier</small>`);
-  hud('hearts', '❤️'.repeat(Math.max(0, P.hearts)) + '🖤'.repeat(3 - Math.max(0, P.hearts)));
-  hud('q', `❓ ${Math.min(kCur + (clusters[kCur]?.active ? 1 : 0), Q_TOTAL)} / ${Q_TOTAL}`);
-  hud('alt', `🛩 ${Math.max(0, Math.round(P.pos.y))} m`);
+  hud('score', `Score ${P.score.toLocaleString()}`);
+  hud('mult', `Multiplier x${P.mult} <small style="opacity:.7;font-size:14px">multiplier</small>`);
+  hud('hearts', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.hearts)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, 3 - Math.max(0, P.hearts))));
+  hud('q', `Question ${Math.min(kCur + (clusters[kCur]?.active ? 1 : 0), Q_TOTAL)} / ${Q_TOTAL}`);
+  hud('alt', `Altitude ${Math.max(0, Math.round(P.pos.y))} m`);
   $('boostfill').style.width = P.boost + '%'; boostEl.classList.toggle('on', P.boosting); boostEl.classList.toggle('low', P.lock);
   // waypoint
   const target = mode === 'finale' ? finRing?.c : clusters[kCur]?.pos;
@@ -528,7 +528,7 @@ world.onUpdate((dt, t) => {
   if (mode === 'finale' && finRing && !finRing.used) {
     finRing.mesh.scale.setScalar(1 + Math.sin(t * 5) * 0.04);
     if (crossed(finRing, P.prev, P.pos) || P.pos.distanceTo(finRing.c) < 30) {
-      finRing.used = true; mode = 'win'; winT = 0; sfx('win'); toast('🎆 FINISH! 🎆', { size: 'huge', color: '#ffe14d' }); P.boosting = false; addScore(2000 + P.hearts * 500);
+      finRing.used = true; mode = 'win'; winT = 0; sfx('win'); toast('FINISH!', { size: 'huge', color: '#ffe14d' }); P.boosting = false; addScore(2000 + P.hearts * 500);
     }
   }
   if (mode === 'win') { winT += dt; fireworks(dt); if (winT > 8 && !P.done) { P.done = true; finishRound(); } }
@@ -585,7 +585,7 @@ world.onUpdate((dt, t) => {
 
 function finishRound() {
   music.stop();
-  showResults({ title: '🏝️ Island reached!', score: P.score, stats: quiz.stats, win: true, lines: [`${Q_TOTAL} questions · ${Math.round(totalFlown)} m flown`, `Hearts left: ${Math.max(P.hearts, 0)}`] });
+  showResults({ title: 'Island reached!', score: P.score, stats: quiz.stats, win: true, lines: [`${Q_TOTAL} questions · ${Math.round(totalFlown)} m flown`, `Hearts left: ${Math.max(P.hearts, 0)}`] });
 }
 
 // ---------- Boot ----------
@@ -602,7 +602,7 @@ mode = 'intro';
 world.start();
 await showIntro({
   title: 'Sky Rings', tagline: 'Fly the archipelago. Thread the right ring to answer.', music: 'adventure', color: '#ff9a4d',
-  howto: ['Each question appears with <b>glowing rings</b>, one answer on each', 'Fly through the <b>correct ring</b> for a boost refill and a bigger multiplier', 'Grab <b>gold rings</b> for points and boost, and avoid water and rocks (3 ❤️)', 'After ' + Q_TOTAL + ' questions, land at the finish island'],
+  howto: ['Each question appears with <b>glowing rings</b>, one answer on each', 'Fly through the <b>correct ring</b> for a boost refill and a bigger multiplier', 'Grab <b>gold rings</b> for points and boost, and avoid water and rocks (3 hearts)', 'After ' + Q_TOTAL + ' questions, land at the finish island'],
   controls: ['<b>W/S or ↑/↓</b> climb / dive', '<b>A D or ← →</b> bank and turn', '<b>Shift / Space</b> boost', 'Touch: joystick + BOOST button'],
 });
 P.prev.copy(P.pos);

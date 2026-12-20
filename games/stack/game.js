@@ -288,11 +288,11 @@ async function fail() {
   phase = 'over'; streak = 0; showCombo();
   const m = cur.mesh; cur = null;
   debris.push({ m, vx: rand(-1, 1), vy: 0, vz: rand(-1, 1), wx: rand(-2, 2), wy: rand(-1, 1), wz: rand(-2, 2), life: 6 });
-  wobTarget = 1; shake(0.7); sfx('hit'); sfx('boom'); toast('💥 MISSED!', { color: '#ff7a8a' });
+  wobTarget = 1; shake(0.7); sfx('hit'); sfx('boom'); toast('MISSED!', { color: '#ff7a8a' });
   await wait(1200);
   if (!secondUsed) {
     secondUsed = true; phase = 'ask';
-    const r = await quiz.ask({ title: '💫 Second chance', reward: 'Answer right to save your tower!' });
+    const r = await quiz.ask({ title: 'Second chance', reward: 'Answer right to save your tower!' });
     if (r.correct) {
       wobTarget = 0; toast('Phew! Keep stacking!', { color: '#5dff8a' }); sfx('power');
       if (quiz.stats.correct + quiz.stats.wrong >= Q_MAX) return celebrate();
@@ -307,12 +307,12 @@ async function collapse() {
   for (const b of blocks.splice(Math.max(1, blocks.length - 18))) {
     addDebris(b.mesh.material, b.x, b.i * H + H / 2, b.z, b.w, b.d, rand(-6, 6), rand(-6, 6), 4); scene.remove(b.mesh);
   }
-  toast('🏚️ The tower fell!', { color: '#ff7a8a' });
+  toast('The tower fell!', { color: '#ff7a8a' });
   await wait(2300); finish(false);
 }
 
 async function celebrate() {
-  phase = 'over'; cur && scene.remove(cur.mesh); cur = null; sfx('win'); toast('🏆 TOWER MASTER!', { size: 'huge', color: '#ffe14d' });
+  phase = 'over'; cur && scene.remove(cur.mesh); cur = null; sfx('win'); toast('TOWER MASTER!', { size: 'huge', color: '#ffe14d' });
   const ty = blocks.length * H;
   for (let i = 0; i < 14; i++) {
     fx.burst(new THREE.Vector3(rand(-9, 9), ty + rand(2, 12), rand(-9, 9)), { color: new THREE.Color().setHSL(Math.random(), 1, 0.6), count: 80, speed: 13, size: 0.45, life: 1.3, gravity: 5 });
@@ -338,28 +338,28 @@ async function supply() {
   const chute = new THREE.Mesh(new THREE.SphereGeometry(2.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xff4d5e, roughness: 0.6, side: THREE.DoubleSide }));
   chute.position.y = 5; g.add(box, chute); g.position.set(0, ty + 26, 0); scene.add(g);
   crate = { g, chute, t: 0, y0: ty + 26, y1: ty + 3.2 };
-  toast('📦 SUPPLY DROP!', { color: '#ffd34d' }); sfx('whoosh');
+  toast('SUPPLY DROP!', { color: '#ffd34d' }); sfx('whoosh');
   await wait(1250);
   sfx('land'); fx.burst(g.position, { color: 0xffd34d, count: 40, speed: 6 });
-  const res = await quiz.ask({ title: '📦 Supply drop', reward: 'Right: pick a power-up + 5 bonus · Wrong: faster blocks' });
+  const res = await quiz.ask({ title: 'Supply drop', reward: 'Right: pick a power-up + 5 bonus · Wrong: faster blocks' });
   fx.burst(g.position.clone().setY(g.position.y + 1), { color: res.correct ? 0x5dff8a : 0xff6b6b, count: 50, speed: 8 });
   scene.remove(g); crate = null;
   if (res.correct) { bonus += 5; floatText('+5 BONUS', g.position.clone().setY(g.position.y + 2), '#5dff8a'); await pickPower(); }
-  else { fastLeft = 5; toast('⚠ Blocks slide faster!', { color: '#ff9a5c' }); }
+  else { fastLeft = 5; toast('Blocks slide faster!', { color: '#ff9a5c' }); }
   if (quiz.stats.correct + quiz.stats.wrong >= Q_MAX) return celebrate();
   await wait(400); spawn(); phase = 'slide';
 }
 
 const POWERS = [
-  { name: '📏 Wide block', desc: 'Tower top grows back to full width', apply() { const t = blocks[blocks.length - 1]; t.w = t.d = BASE; sfx('boost'); ring(new THREE.Vector3(t.x, blocks.length * H, t.z), 3, 0x66ccff); } },
-  { name: '🐢 Slow-mo', desc: 'Slower slider for the next 5 blocks', apply() { slowLeft = 5; sfx('power'); } },
-  { name: '✨ Auto-perfect ×2', desc: 'Your next 2 drops snap perfectly', apply() { autoLeft += 2; sfx('power'); } },
+  { name: 'Wide block', desc: 'Tower top grows back to full width', apply() { const t = blocks[blocks.length - 1]; t.w = t.d = BASE; sfx('boost'); ring(new THREE.Vector3(t.x, blocks.length * H, t.z), 3, 0x66ccff); } },
+  { name: 'Slow-mo', desc: 'Slower slider for the next 5 blocks', apply() { slowLeft = 5; sfx('power'); } },
+  { name: 'Auto-perfect ×2', desc: 'Your next 2 drops snap perfectly', apply() { autoLeft += 2; sfx('power'); } },
 ];
 function pickPower() {
   return new Promise(resolve => {
     world.paused = true;
     const ov = el('div', 'rg-overlay'), card = el('div', 'rg-qcard rg-pop'), grid = el('div', 'rg-choices');
-    card.append(el('div', 'rg-qtitle', '🎁 Choose your power-up!'));
+    card.append(el('div', 'rg-qtitle', 'Choose your power-up!'));
     const pick1 = i => {
       removeEventListener('keydown', onKey); POWERS[i].apply(); ov.classList.add('out');
       setTimeout(() => { ov.remove(); world.paused = false; resolve(); }, 200);
@@ -414,10 +414,10 @@ world.onUpdate((dt, t) => {
   camera_(dt, t);
   skyAt(camTY);
 
-  hud('h', `🏗️ Height <b>${height()}</b>`);
-  hud('s', `⭐ Score <b>${score()}</b> · Best ${best}`);
-  hud('q', `📦 Supply drop in <b>${Q_EVERY - (height() % Q_EVERY)}</b>`);
-  const pw = [slowLeft > 0 && `🐢 Slow-mo ${slowLeft}`, autoLeft > 0 && `✨ Auto ×${autoLeft}`, fastLeft > 0 && `⚠ Fast ${fastLeft}`].filter(Boolean).join(' · ');
+  hud('h', `Height <b>${height()}</b>`);
+  hud('s', `Score <b>${score()}</b> · Best ${best}`);
+  hud('q', `Supply drop in <b>${Q_EVERY - (height() % Q_EVERY)}</b>`);
+  const pw = [slowLeft > 0 && `Slow-mo ${slowLeft}`, autoLeft > 0 && `Auto x${autoLeft}`, fastLeft > 0 && `Fast ${fastLeft}`].filter(Boolean).join(' · ');
   hud('pw', pw || 'No power-ups yet').style.opacity = pw ? 1 : 0.55;
 });
 
@@ -432,7 +432,7 @@ spawn(); phase = 'intro';
 document.querySelector('.rg-loading').remove();
 await showIntro({
   title: 'Sky Stack', tagline: 'Build the tallest tower in the sky. Answer supply drops to power up.', music: 'calm', color: '#4dc3ff',
-  howto: ['Time your tap so each block lands on the tower', 'Overhang gets sliced off: <b>perfect drops</b> keep full size and grow back', 'Every 5 blocks a <b>📦 supply drop</b> asks a question', 'Right: Wide block, Slow-mo or Auto-perfect. Wrong: faster blocks', 'Miss completely and you get ONE second-chance question'],
+  howto: ['Time your tap so each block lands on the tower', 'Overhang gets sliced off: <b>perfect drops</b> keep full size and grow back', 'Every 5 blocks a <b>supply drop</b> asks a question', 'Right: Wide block, Slow-mo or Auto-perfect. Wrong: faster blocks', 'Miss completely and you get ONE second-chance question'],
   controls: ['<b>Tap / click / Space</b> drop the block', '<b>1-4</b> answer questions'],
 });
 phase = 'slide'; input.clearPresses(); tap = false; readyAt = performance.now() + 600;

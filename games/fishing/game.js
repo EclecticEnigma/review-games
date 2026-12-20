@@ -393,7 +393,6 @@ function applyDay(t) {
 const hintEl = $('hint'), powerEl = $('power'), fightEl = $('fight'), cardEl = $('card');
 const setHint = (txt, hot = false) => { if (hintEl.textContent !== txt) hintEl.textContent = txt; hintEl.classList.toggle('hot', hot); };
 const holdWord = input.touch ? 'tap & hold' : 'hold SPACE';
-const stars = n => '★'.repeat(n) + '☆'.repeat(4 - n);
 const JKEY = 'rg.fishing.journal';
 const journal = (() => { try { return JSON.parse(localStorage.getItem(JKEY) || '{}'); } catch { return {}; } })();
 const saveJ = () => { try { localStorage.setItem(JKEY, JSON.stringify(journal)); } catch { } };
@@ -402,8 +401,8 @@ function renderJournal() {
   $('jsub').textContent = `${got} / ${SPECIES.length} species discovered`;
   $('jgrid').innerHTML = SPECIES.map(s => {
     const j = journal[s.id], R = RARITY[s.r], hex = n => '#' + n.toString(16).padStart(6, '0');
-    return `<div class="jc ${j ? '' : 'unk'}"><div class="sw" style="background:linear-gradient(135deg,${hex(s.c1)},${hex(s.c3)})">${j ? '🐟' : '?'}</div>
-      <b>${j ? s.name : '???'}</b><div class="rr" style="color:${R.color}">${R.name} ${'★'.repeat(R.stars)}</div>
+    return `<div class="jc ${j ? '' : 'unk'}"><div class="sw" style="background:linear-gradient(135deg,${hex(s.c1)},${hex(s.c3)})">${j ? '' : '?'}</div>
+      <b>${j ? s.name : '???'}</b><div class="rr" style="color:${R.color}">${R.name}</div>
       <div class="ss">${j ? `Caught ×${j.n} · best ${j.cm} cm` : `${s.cm[0]}–${s.cm[1]} cm`}</div></div>`;
   }).join('');
 }
@@ -456,7 +455,7 @@ function landBobber() {
   Object.assign(target, { speed: 3.2, turn: 2.6, wob: 0, wf: 1 });
   bt = { phase: 'approach', t: 0, n: 2 + (Math.random() < 0.5 ? 1 : 0), nt: 0, dip: 0, phi: rand(0, 6) };
   setState('wait');
-  if (fi.r === 3) toast('✨ Something HUGE is circling…', { size: 'small', color: '#ffd24d' });
+  if (fi.r === 3) toast('Something HUGE is circling…', { size: 'small', color: '#ffd24d' });
   else if (fi.r === 2) toast('A big shadow approaches…', { size: 'small', color: '#9ccfff' });
 }
 function cancelLine(msg) {
@@ -507,26 +506,26 @@ function hookIt() {
   const mesh = makeFish(tg.sp); mesh.scale.setScalar(tg.scale); scene.add(mesh);
   f = { ...tg, ...R, mesh, D: 1, T: 0.5, strain: 0, pend: 0, qi: 0, wrong: 0, asking: false, qcool: 1.5, surgeT: 0, nextSurge: 2.2, leapT: 9, ph: Math.random() * 6, lastTick: 0, gC: 0.52, base: 0, hold: 0 };
   f.base = Math.atan2(bobPos.x - P0.x, -(bobPos.z - P0.z)); f.angOff = 0; fishPos.set(bobPos.x, -0.3, bobPos.z); mesh.position.copy(fishPos);
-  setState('fight'); sfx('power'); shake(0.35); toast(f.r >= 2 ? '🐟 BIG ONE!' : '🎣 Hooked!', { size: 'big' });
+  setState('fight'); sfx('power'); shake(0.35); toast(f.r >= 2 ? 'BIG ONE!' : 'Hooked!', { size: 'big' });
   fx.burst(bobPos.clone().setY(0.2), { color: 0xffffff, count: 50, speed: 7, size: 0.35, life: 0.8, gravity: 12 }); addRipple(bobPos.x, bobPos.z, 1.8);
-  rodPitch = -1.2; playAnim('interact-right'); fightEl.style.display = 'block'; $('rarlbl').textContent = RARITY[f.r].name + ' ' + '★'.repeat(RARITY[f.r].stars); $('rarlbl').style.color = RARITY[f.r].color;
+  rodPitch = -1.2; playAnim('interact-right'); fightEl.style.display = 'block'; $('rarlbl').textContent = RARITY[f.r].name; $('rarlbl').style.color = RARITY[f.r].color;
   document.querySelectorAll('#dbar .q').forEach(e => e.remove());
-  f.q.forEach(th => { const q = document.createElement('span'); q.className = 'q'; q.textContent = '❓'; q.style.left = (1 - th) * 100 + '%'; $('dbar').append(q); });
+  f.q.forEach(th => { const q = document.createElement('span'); q.className = 'q'; q.textContent = '?'; q.style.left = (1 - th) * 100 + '%'; $('dbar').append(q); });
   const gw = f.gw; f.gw = gw;
 }
 function gZone() { const c = f.gC + (f.r >= 2 ? Math.sin(roundT * 0.9 + f.ph) * 0.09 : 0); return [clamp(c - f.gw / 2, 0.05, 0.9), clamp(c + f.gw / 2, 0.1, 0.95)]; }
 async function askQuestion() {
   f.asking = true; f.qi++;
-  const res = await quiz.ask({ title: `🎣 ${RARITY[f.r].name} fish on the line!`, reward: 'Right answer = a BIG reel boost. Wrong = it runs!' });
+  const res = await quiz.ask({ title: `${RARITY[f.r].name} fish on the line!`, reward: 'Right answer = a BIG reel boost. Wrong = it runs!' });
   f.asking = false; f.qcool = 1.2; if (state !== 'fight') return;
   const p = fishPos.clone().setY(0.1);
   if (res.correct) {
-    f.pend += 0.26; f.T = 0.52; sfx('power'); shake(0.4); toast('💥 REEL BOOST!', { size: 'small', color: '#7dffb0' }); rodPitch = -0.95;
+    f.pend += 0.26; f.T = 0.52; sfx('power'); shake(0.4); toast('REEL BOOST!', { size: 'small', color: '#7dffb0' }); rodPitch = -0.95;
     fx.burst(p, { color: 0x7dffb0, count: 50, speed: 8, size: 0.35, life: 0.9, gravity: 6 }); fx.burst(p, { color: 0xffffff, count: 30, speed: 6, size: 0.3, life: 0.7, gravity: 12 });
   } else {
     f.pend -= 0.2; f.wrong++; sfx('hit'); shake(0.3); f.surgeT = 1.2; fx.burst(p, { color: 0xffffff, count: 30, speed: 6, size: 0.3, life: 0.7, gravity: 12 });
     if (f.r >= 2 && f.wrong >= 2) { loseFish('The fish broke free!'); return; }
-    toast('🐟 It ran!' + (f.r >= 2 ? '  (one more miss = gone)' : ''), { size: 'small', color: '#ff8a7a' });
+    toast('It ran!' + (f.r >= 2 ? '  (one more miss = gone)' : ''), { size: 'small', color: '#ff8a7a' });
   }
 }
 function updateFight(dt, t) {
@@ -563,7 +562,7 @@ function updateFight(dt, t) {
   $('tbar').style.setProperty('--lo', lo * 100 + '%'); $('tbar').style.setProperty('--hi', hi * 100 + '%'); $('tneedle').style.left = f.T * 100 + '%';
   $('tbar').classList.toggle('danger', f.T > hi && f.strain > 0.3); $('dfill').style.width = (1 - f.D) * 100 + '%';
   $('strain').style.opacity = f.strain > 0.03 ? 1 : 0; $('sfill').style.width = clamp(f.strain, 0, 1) * 100 + '%';
-  $('surge').textContent = surge ? '⚠ FISH IS PULLING — ease off!' : '';
+  $('surge').textContent = surge ? 'FISH IS PULLING — ease off!' : '';
   document.querySelectorAll('#dbar .q').forEach((e, i) => e.classList.toggle('done', i < f.qi));
   setHint(hd ? 'Reeling…  release to ease off' : 'HOLD to reel  ·  keep the needle in the GREEN');
   rodBend = f.T;
@@ -601,11 +600,11 @@ function updateCatching(dt, t) {
     const fresh = !journal[F.sp.id]; const j = journal[F.sp.id] ??= { n: 0, cm: 0, kg: 0 }; j.n++; j.cm = Math.max(j.cm, F.cm); j.kg = Math.max(j.kg, F.kg); saveJ();
     cardEl.style.setProperty('--rc', R.color);
     cardEl.innerHTML = `<div class="rar">${R.name}</div><div class="nm">${F.sp.name}</div><div class="st">${stars(R.stars)}</div>
-      <div class="meta"><div>${F.cm} cm<small>length</small></div><div>${F.kg} kg<small>weight</small></div></div>${fresh ? '<div class="new">✨ NEW SPECIES!</div>' : ''}<div class="go">${input.touch ? 'Tap' : 'Press SPACE'} to continue</div>`;
+      <div class="meta"><div>${F.cm} cm<small>length</small></div><div>${F.kg} kg<small>weight</small></div></div>${fresh ? '<div class="new">NEW SPECIES!</div>' : ''}<div class="go">${input.touch ? 'Tap' : 'Press SPACE'} to continue</div>`;
     cardEl.classList.add('show'); cardEl.style.display = 'block';
     sfx(F.r >= 2 ? 'win' : 'correct'); playAnim('emote-yes', 2.5);
     fx.burst(m.position, { color: parseInt(R.color.slice(1), 16), count: 40 + F.r * 30, speed: 6 + F.r, size: 0.35, life: 1.2, gravity: 3 });
-    if (F.r === 3) { shake(0.4); toast('🌟 LEGENDARY!', { size: 'big', color: '#ffd24d' }); }
+    if (F.r === 3) { shake(0.4); toast('LEGENDARY!', { size: 'big', color: '#ffd24d' }); }
     setState('showcase');
   }
 }
@@ -627,7 +626,7 @@ world.onUpdate((dt, t) => {
   if (state !== 'intro' && state !== 'over') roundT += dt;
   const dayNow = clamp(roundT / ROUND, 0, 1); dayT = params.has('t') ? +params.get('t') : dayNow; applyDay(dayT);
   waterU.uTime.value = t;
-  if (dayT > 0.35 && !weatherShown && state !== 'intro') { weatherShown = true; toast('🌅 The sun is setting…', { size: 'small', color: '#ffb27a' }); }
+  if (dayT > 0.35 && !weatherShown && state !== 'intro') { weatherShown = true; toast('The sun is setting…', { size: 'small', color: '#ffb27a' }); }
   // ambient
   for (const s of school) { wander(s, dt); s.g.position.set(s.pos.x, 0.04, s.pos.z); s.g.rotation.y = s.ang; s.g.userData.tail.rotation.y = Math.sin(t * 6 + s.wob) * 0.4; }
   for (const b of birds) { b.a += b.sp * dt; b.g.position.set(Math.cos(b.a) * b.R, b.h + Math.sin(b.a * 3 + b.ph) * 3, Math.sin(b.a) * b.R - 20); b.g.rotation.y = Math.atan2(-Math.cos(b.a), -Math.sin(b.a)); b.g.rotation.x = 0.25;
@@ -721,19 +720,19 @@ world.onUpdate((dt, t) => {
 
   // HUD
   const left = Math.max(0, ROUND - roundT);
-  hud('fish', `🐟 ${S.caught} / ${GOAL}`); hud('time', `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`);
-  const st = quiz.stats.streak; hud('luck', st >= 2 ? `🍀 Lucky ×${(1 + st * 0.22).toFixed(1)}` : '🍀 Streak = rarer fish');
+  hud('fish', `Fish ${S.caught} / ${GOAL}`); hud('time', `Time ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`);
+  const st = quiz.stats.streak; hud('luck', st >= 2 ? `Lucky x${(1 + st * 0.22).toFixed(1)}` : 'Streak = rarer fish');
 });
 
 let over = false;
 async function finishRound() {
   if (over) return; over = true; state = 'over'; fightEl.style.display = powerEl.style.display = 'none'; hintEl.style.display = 'none'; bobber.visible = line.visible = false;
   const R = S.rarest;
-  toast(S.caught >= GOAL ? '🎣 Limit reached!' : '⏰ Time’s up!', { size: 'big' });
+  toast(S.caught >= GOAL ? 'Limit reached!' : 'Time’s up!', { size: 'big' });
   await wait(1800);
   showResults({
     title: S.caught >= GOAL ? 'Master Angler!' : 'Day’s Catch', score: S.score, stats: quiz.stats, win: S.caught >= 4,
-    lines: [`🐟 ${S.caught} fish caught`, R ? `Rarest: ${stars(RARITY[R.r].stars)} ${R.sp.name} (${R.cm} cm)` : 'Rarest: none yet', `⚖ Total weight ${S.kg.toFixed(1)} kg`, S.biggest ? `Biggest: ${S.biggest.sp.name}, ${S.biggest.kg} kg` : ''].filter(Boolean),
+    lines: [`${S.caught} fish caught`, R ? `Rarest: ${R.sp.name} (${R.cm} cm)` : 'Rarest: none yet', `Total weight ${S.kg.toFixed(1)} kg`, S.biggest ? `Biggest: ${S.biggest.sp.name}, ${S.biggest.kg} kg` : ''].filter(Boolean),
   });
 }
 
