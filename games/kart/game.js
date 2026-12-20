@@ -1,6 +1,6 @@
 // Turbo Track: 3D kart race. Drive through ? boxes, answer right to earn Turbo / Shield / Star items.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, damp, clamp, rand, pick, follow, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const LAPS = +(new URLSearchParams(location.search).get('laps') || 3);
@@ -85,9 +85,12 @@ const distToTrack = (x, z) => { let b = 1e9; for (let i = 0; i < N; i += 4) { co
 
 // ---------- Racers ----------
 const KARTS = ['kart-oobi', 'kart-oodi', 'kart-ooli', 'kart-oopi', 'kart-oozi', 'kart-oobi'];
+const KART_PICK = [['kart-oobi', 'Grape'], ['kart-oodi', 'Bubblegum'], ['kart-ooli', 'Banana'], ['kart-oopi', 'Mint'], ['kart-oozi', 'Vanilla']];
 const NAMES = ['You', 'Rosa', 'Bolt', 'Kai', 'Zix', 'Sir Lance'];
 const racers = [];
 const DRIVERS = ['character-female-a', 'character-male-c', 'character-female-d', 'character-male-e', 'character-robot', 'character-knight'];
+// Racer 0 is the player: kart and driver come from the start-screen picker (looks only).
+KARTS[0] = ride('kart', 'kart', KART_PICK.map(k => k[0])); DRIVERS[0] = ride('kart', 'driver', CHARACTERS.map(c => c[0]));
 const driverMixers = [];
 world.onUpdate(dt => { for (const m of driverMixers) m.update(dt); });
 
@@ -395,11 +398,21 @@ world.start();
 // opening fly-in while the intro card is up
 let intro = true;
 world.onUpdate((dt, t) => { if (!intro) return; camera.position.set(Math.cos(t * 0.15) * 60 + pts[0].x, 28, Math.sin(t * 0.15) * 60 + pts[0].z); camera.lookAt(pts[0]); });
-await showIntro({
+const picked = await showIntro({
+  pickers: [
+    { game: 'kart', slot: 'kart', label: 'Choose your kart', options: KART_PICK.map(([id, name]) => ({ id, name, img: () => thumb('car-kit', id, { yaw: 2.4, pitch: 0.45, dist: 1.6, hide: ['character'] }) })) },
+    { game: 'kart', slot: 'driver', label: 'Choose your driver', options: characterOptions(thumb) },
+  ],
   title: 'Turbo Track', tagline: 'Race 3 laps. Smash ? boxes. Answer right to power up.', music: 'race', color: '#ffb020',
   howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', 'Turbo, Mega Turbo, Shield, Star', 'Finish first after ' + LAPS + ' laps'],
   controls: ['<b>W/↑</b> gas · <b>S/↓</b> brake', '<b>A D / ← →</b> steer', '<b>Space</b> drift, release to boost', '<b>E</b> use item · <b>1-4</b> answer'],
 });
+if (picked.kart !== KARTS[0] || picked.driver !== DRIVERS[0]) {
+  KARTS[0] = picked.kart; DRIVERS[0] = picked.driver;
+  const me = racers[0], k = await makeKart(0);
+  k.g.position.copy(me.g.position); k.g.quaternion.copy(me.g.quaternion);
+  scene.remove(me.g); Object.assign(me, k);
+}
 intro = false;
 await countdown();
 racing = true;

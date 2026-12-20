@@ -1,6 +1,6 @@
 // Summit Scramble: 3D platformer up a floating mountain. Each zone ends at a checkpoint gate: answer to earn a power.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, lerp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, lerp, clamp, rand, pick, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const V3 = THREE.Vector3;
@@ -595,7 +595,14 @@ TOP = path[path.length - 1].top;
 await buildCoins();
 buildScenery(TOP);
 initMeter();
-hero = fit(await model(KIT, 'character-oobi'), HEIGHT, 'y'); body.add(hero);
+const HEROES = [['character-oobi', 'Oobi'], ['character-oodi', 'Oodi'], ['character-ooli', 'Ooli'], ['character-oopi', 'Oopi'], ['character-oozi', 'Oozi']];
+let heroId = null;
+async function setHero(id) {
+  const h = fit(await model(KIT, id), HEIGHT, 'y');
+  if (hero) body.remove(hero);
+  hero = h; heroId = id; body.add(hero); P.anim = null;
+}
+await setHero(ride('summit', 'hero', HEROES.map(h => h[0])));
 ckpt = path[0]; P.pos.set(ckpt.cx, 0, ckpt.cz); P.ground = ckpt; P.grounded = true; P.pi = 0;
 camTarget.set(P.pos.x, 1.5, P.pos.z); aimCamera(true); setAnim('idle');
 document.querySelector('.rg-loading').remove();
@@ -606,11 +613,13 @@ world.onUpdate((dt, t) => {
   const s = path[0], a = t * 0.12 + 0.6;
   camera.position.set(Math.cos(a) * 62, 22 + Math.sin(t * 0.3) * 4, Math.sin(a) * 62); camera.lookAt(0, TOP * 0.35, 0);
 });
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'summit', slot: 'hero', label: 'Choose your climber', options: HEROES.map(([id, name]) => ({ id, name, img: () => thumb(KIT, id, { yaw: 0.35, pitch: 0.15, dist: 1.7 }) })) }],
   title: 'Summit Scramble', tagline: 'Climb the floating mountain. Answer at every checkpoint to power up.', music: 'adventure', color: '#5dff8a',
   howto: ['Hop up the islands to the glowing summit', 'Each zone ends at a <b>checkpoint gate</b>: answer to win coins + a power', 'Speed boots, Double jump, Feather fall', 'Float off an island? You return to your last checkpoint', 'Purple <b>?</b> crystals off the path = bonus coins'],
   controls: ['<b>WASD / arrows</b> move', '<b>Space</b> jump (hold = higher)', '<b>Q / E</b> or drag: camera', '<b>1-4</b> answer questions'],
 });
+if (picked.hero !== heroId) { await setHero(picked.hero); setAnim('idle'); }
 intro = false;
 camera.fov = 60;
 await countdown();

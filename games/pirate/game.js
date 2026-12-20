@@ -1,6 +1,6 @@
 // Cannon Cove: 3D pirate ship battle. Sail, fire broadsides, answer questions to RELOAD (full ammo + special shot) and open treasure.
-import { THREE, createWorld, model, fit, createInput, createParticles, damp, clamp, rand, pick, follow, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, createInput, createParticles, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const $ = id => document.getElementById(id);
@@ -257,7 +257,7 @@ async function makeShip(def, ghost) {
   if (ghost) ghostify(hull);
   tilt.add(hull); root.add(tilt); scene.add(root);
   return {
-    root, tilt, len: def.len, halfW: def.len * 0.2 + 0.5, pos: new THREE.Vector3(), vel: new THREE.Vector3(), heading: 0, speed: 0, turn: 0,
+    hullMesh: hull, root, tilt, len: def.len, halfW: def.len * 0.2 + 0.5, pos: new THREE.Vector3(), vel: new THREE.Vector3(), heading: 0, speed: 0, turn: 0,
     pitch: 0, roll: 0, lean: 0, kick: 0, sinking: false, sinkT: 0, sinkSide: 1, scale: def.len / 13,
   };
 }
@@ -695,7 +695,9 @@ world.onUpdate((dt, t) => {
 
 // ---------- Boot ----------
 async function boot() {
-  player = await makeShip({ kit: 'pirate-kit', model: 'ship-pirate-large', len: 13 }, false);
+  const SHIPS = [['ship-pirate-large', 'Galleon'], ['ship-pirate-medium', 'Frigate'], ['ship-pirate-small', 'Brig'], ['ship-ghost', 'Ghost'], ['ship-large', 'Merchant'], ['ship-medium', 'Trader'], ['ship-small', 'Sloop']];
+  let shipId = ride('pirate', 'ship', SHIPS.map(s => s[0]));
+  player = await makeShip({ kit: 'pirate-kit', model: shipId, len: 13 }, false);
   Object.assign(player, { bumpCd: 0, wakeT: 0, edge: false });
   player.pos.set(0, 0, 0); placeShip(player, 0, 1);
   window.DBG = { player, enemies, balls, pickups, ISLANDS, world, waveH, fireSide, reload, startWave, spawnEnemy, get state() { return state; }, set hull(v) { hull = v; }, get hull() { return hull; }, set ammo(v) { ammo = v; updateAmmo(); }, get gold() { return gold; }, skipWave() { enemies.forEach(sink); } };
@@ -703,11 +705,17 @@ async function boot() {
   updateAmmo();
   document.querySelector('.rg-loading').remove();
   world.start();
-  await showIntro({
+  const picked = await showIntro({
+    pickers: [{ game: 'pirate', slot: 'ship', label: 'Choose your ship (looks only)', options: SHIPS.map(([id, name]) => ({ id, name, img: () => thumb('pirate-kit', id, { yaw: 2.2, pitch: 0.35, dist: 1.7 }) })) }],
     title: 'Cannon Cove', tagline: 'Sink the pirate fleet. Answer to reload!', music: 'battle', color: '#ff9f5d',
     howto: ['Sail your galleon and fire <b>broadsides</b> at enemy ships', 'When you run low, <b>RELOAD</b>: answer right for full ammo + a <b>special shot</b> (chain, fire, triple)', 'Sail into <b>chests</b> and <b>barrels</b> for gold and repairs', 'Survive 5 waves, then sink the <b>Ghost Ship</b>'],
     controls: ['<b>W S / ↑ ↓</b> sail · <b>A D / ← →</b> steer', '<b>Q</b> fire left · <b>E</b> fire right', '<b>R</b> reload (question) · <b>1-4</b> answer', 'Or click the on-screen buttons'],
   });
+  if (picked.ship !== shipId) {
+    // Same stats, new hull: swap the model inside the tilt group, sized and sunk like makeShip does.
+    const h = fit(await model('pirate-kit', picked.ship), 13, 'z'); h.position.y = -0.9;
+    player.tilt.remove(player.hullMesh); player.tilt.add(h); player.hullMesh = h; shipId = picked.ship;
+  }
   intro = false; state = 'play'; camH = player.heading;
   hull = MAXHULL; startWave(0);
 }

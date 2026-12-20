@@ -1,7 +1,7 @@
 // Star Blaster: on-rails 3D space shooter. Shoot the right answer asteroid in each ANSWER WAVE to earn power-ups.
 // World model: the ship sits at z=0 and the universe scrolls toward the camera (+z). Everything "ahead" has z < 0.
-import { THREE, pointScale, createWorld, model, fit, createInput, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast } from '../../shared/quiz.js';
+import { THREE, pointScale, createWorld, model, fit, thumb, createInput, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, ride } from '../../shared/quiz.js';
 import { sfx, music } from '../../shared/audio.js';
 
 const world = createWorld({ sky: [0x050719, 0x1b1556], fog: false, shadows: false, ao: false, bloom: { strength: 0.85, radius: 0.7, threshold: 0.9 }, exposure: 0.85, envIntensity: 0.35, fov: 64, far: 2800 });
@@ -179,9 +179,17 @@ spawnPlanets(THEMES[0], -850);
 // ---------- Player ship ----------
 const P = { x: 0, y: 0, vx: 0, vy: 0, hull: 100, shield: 0, inv: 0, fireT: 0, side: 1, spread: 0, rapid: 0, bombs: 0, score: 0, combo: 0, comboT: 0, deaths: 0, kills: 0, alive: true, shots: 0 };
 const ship = new THREE.Group(); scene.add(ship);
-const body = await M('space-kit', 'craft_speederA', 3.6, 'x'); ship.add(body);
-// Hull a shade darker so it reads against bright nebulae and its own engine glow.
-body.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.72); } });
+// Player picks the hull on the start screen (looks only, same stats).
+const SHIPS = [['craft_speederA', 'Dart'], ['craft_speederB', 'Comet'], ['craft_speederC', 'Nova'], ['craft_speederD', 'Viper'], ['craft_racer', 'Racer'], ['craft_miner', 'Miner'], ['craft_cargoA', 'Hauler'], ['craft_cargoB', 'Freighter']];
+let body = null, shipId = null;
+async function setShip(id) {
+  const b = await M('space-kit', id, 3.8, 'max'); // by longest side: width-fit blew narrow hulls up
+  // Hull a shade darker so it reads against bright nebulae and its own engine glow.
+  b.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.5); o.material.envMapIntensity = 0.4; } });
+  if (body) ship.remove(body);
+  body = b; shipId = id; ship.add(body);
+}
+await setShip(ride('space', 'ship', SHIPS.map(s => s[0])));
 // Engine glows dim (0.55): they sit between camera and hull and washed the ship out.
 const engines = [-0.9, 0.9].map(x => { const e = glow(0x66e0ff, 1, 0.55, 2); e.position.set(x, 0.35, 1.9); ship.add(e); return e; });
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(2.7, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5cc8ff).multiplyScalar(1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -726,11 +734,13 @@ window.DBG = {
 };
 document.querySelector('.rg-loading').remove();
 world.start();
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'space', slot: 'ship', label: 'Choose your ship', options: SHIPS.map(([id, name]) => ({ id, name, img: () => thumb('space-kit', id, { yaw: 2.6, pitch: 0.8, dist: 1.5 }) })) }],
   title: 'Star Blaster', tagline: 'Fly through 3 sectors. Blast the right answer to power up.', music: 'space', color: '#7be0ff',
   howto: ['Your ship <b>auto-fires</b>: just aim and dodge', 'Every ~20 seconds an <b>ANSWER WAVE</b> arrives with glowing answer rocks', 'Shoot the <b>correct</b> one for a power-up (spread, rapid, shield, bomb)', 'Wrong or missed answers cost shield and combo', 'Beat the Warden Cruiser at the end of sector 3'],
   controls: ['<b>WASD / Arrows</b> move', '<b>Space</b> smart bomb (when you have one)', '<b>Touch:</b> joystick + BOMB button', 'Chain kills for a score combo (up to ×8)'],
 });
+if (picked.ship !== shipId) await setShip(picked.ship);
 state = 'play';
 setTheme(0); P.inv = 2;
 toast('SECTOR 1: ' + THEMES[0].name.toUpperCase(), { size: 'huge', color: '#fff', ms: 2000 });
