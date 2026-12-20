@@ -1,6 +1,6 @@
 // Deep Cast: cozy 3D fishing at golden hour. Cast, wait for the bite, then fight the fish: keep the line tension in the green
 // and answer questions to pull it in. Right answers = big reel boost, wrong = the fish runs. Rarer fish ask more questions.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, damp, lerp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
+import { THREE, pointScale, createWorld, model, fit, animate, createInput, createParticles, damp, lerp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
 import { createQuiz, showIntro, showResults, hud, toast, wait } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
@@ -361,8 +361,8 @@ for (let i = 0; i < (LOW ? 2 : 5); i++) {
 const FF = LOW ? 35 : 80, ffBase = [], ffPos = new Float32Array(FF * 3), ffSize = new Float32Array(FF), ffGeo = new THREE.BufferGeometry();
 for (let i = 0; i < FF; i++) ffBase.push([rand(-30, 30), rand(0.6, 4.5), rand(8, 50), rand(0, 6)]);
 ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3)); ffGeo.setAttribute('size', new THREE.BufferAttribute(ffSize, 1));
-const ffMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uAmt: { value: 0 } },
-  vertexShader: 'attribute float size; uniform float uAmt; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*uAmt*260./-mv.z; gl_Position = projectionMatrix*mv; }',
+const ffMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uAmt: { value: 0 }, uPx: pointScale },
+  vertexShader: 'attribute float size; uniform float uAmt, uPx; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*uAmt*260.*uPx/-mv.z; gl_Position = projectionMatrix*mv; }',
   fragmentShader: 'void main(){ float d = length(gl_PointCoord-.5); if(d>.5) discard; gl_FragColor = vec4(vec3(1.,.85,.3)*(1.-d*2.)*2.5, 1.-d*2.); }' });
 const fireflies = new THREE.Points(ffGeo, ffMat); fireflies.frustumCulled = false; scene.add(fireflies);
 

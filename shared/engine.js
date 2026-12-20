@@ -16,22 +16,27 @@ const QS = new URLSearchParams(location.search);
 
 // Quality ladder, cheapest first. Each game starts at the saved level (level 0 on first visit) and the governor in
 // createWorld() climbs while the machine is under 75% busy and steps down above 90%, saving where it settles.
-// ?q=0..6 pins a level (no governor); ?q=reset starts over from 0; ?low = ?q=0.
+// ?q=0..5 pins a level (no governor); ?q=reset starts over from 0; ?low = ?q=0.
 const LADDER = [
-  { scale: 0.5 },                                            // 0 half resolution, no shadows, no post
-  { scale: 0.75 },                                           // 1
-  { scale: 1 },                                              // 2
-  { scale: 1, shadows: 1024 },                               // 3 sun shadows
-  { scale: 1, shadows: 1024, post: 2 },                      // 4 bloom + colour grade, 2x MSAA
-  { scale: 1.5, shadows: 2048, post: 4 },                    // 5 sharper on hi-dpi screens, finer shadows
-  { scale: 2, shadows: 2048, post: 4, ao: true },            // 6 ambient occlusion
+// Every level keeps tone mapping + colour grade (cheap, one pass): games use over-bright toneMapped:false glow colours
+// that clip to white without it. Levels only add resolution, edge smoothing (msaa), shadows, bloom and AO.
+  { scale: 0.75, msaa: 0 },                                          // 0 three-quarter resolution (lower looks blocky), no shadows
+  { scale: 1, msaa: 0 },                                             // 1
+  { scale: 1, msaa: 2, shadows: 1024 },                              // 2 sun shadows, smooth edges
+  { scale: 1, msaa: 2, shadows: 1024, bloom: true },                 // 3 glow
+  { scale: 1.5, msaa: 4, shadows: 2048, bloom: true },               // 4 sharper on hi-dpi screens, finer shadows
+  { scale: 2, msaa: 4, shadows: 2048, bloom: true, ao: true },       // 5 ambient occlusion
 ];
-const QKEY = 'rg-level', TOP = LADDER.length - 1;
+const QKEY = 'rg-quality-v2', TOP = LADDER.length - 1;
 const qArg = QS.has('low') ? '0' : QS.get('q');
 if (qArg === 'reset') localStorage.removeItem(QKEY);
 const PINNED = /^\d$/.test(qArg ?? '') ? Math.min(+qArg, TOP) : null;
 const START = PINNED ?? Math.min(+localStorage.getItem(QKEY) || 0, TOP);
-const LOW = START < 3; // games read world.low once at setup to size scenery/particles
+const LOW = START < 2;
+
+/** Uniform for custom point shaders: gl_PointSize = size * K * uPx / -mv.z. Tracks the drawing-buffer height so points keep
+ *  the same on-screen size at every quality level (they were tuned on a 2296 px tall buffer). */
+export const pointScale = { value: 1 }; // games read world.low once at setup to size scenery/particles
 
 // Per-game look: colour grade + sky detail, picked from the games/<slug>/ folder so each game has its own mood.
 // sat/contrast: 1 = unchanged. lift tints shadows, gain tints highlights (rgb multipliers). vig = vignette strength. clouds = sky cloud amount.
@@ -75,8 +80,8 @@ export function createWorld(opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.id = 'game-canvas';
   document.body.prepend(canvas);
-  // antialias can only be chosen at creation: on once a saved level reaches 3 (levels 4+ use MSAA in the composer instead).
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: START >= 3, powerPreference: 'high-performance' });
+  // No canvas antialias: everything renders through the composer, which does its own MSAA per level.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = opts.exposure ?? 0.95;
@@ -107,7 +112,7 @@ export function createWorld(opts = {}) {
     scene.fog = new THREE.Fog(fc, near, far);
   }
 
-  function buildComposer(samples, withAO) {
+  function buildComposer({ msaa: samples, ao: withAO, bloom }) {
     // MSAA on the composer target: without it the post chain drops the renderer's antialiasing and edges look jagged.
     const rt = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples });
     const composer = new EffectComposer(renderer, rt);
@@ -119,7 +124,9 @@ export function createWorld(opts = {}) {
       composer.addPass(ao);
     }
     const b = opts.bloom ?? {};
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), b.strength ?? 0.35, b.radius ?? 0.5, b.threshold ?? 1.0));
+    // Threshold floor 2.0: games asked for 0.85-0.95, which made sunlit white models (ships, planes) glow and wash out.
+    // Only the deliberately over-bright toneMapped:false parts (lasers, rings, sun) should bloom.
+    if (bloom && opts.bloom !== false) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), (b.strength ?? 0.35) * 0.7, b.radius ?? 0.5, Math.max(b.threshold ?? 1.0, 2.0)));
     composer.addPass(new OutputPass());
     const grade = new ShaderPass(GradeShader);
     const u = grade.uniforms;
@@ -134,6 +141,7 @@ export function createWorld(opts = {}) {
     const L = LADDER[n], prev = LADDER[world?.level ?? -1] ?? {};
     renderer.setPixelRatio(Math.min(L.scale, Math.max(devicePixelRatio, 1)));
     renderer.setSize(innerWidth, innerHeight);
+    pointScale.value = innerHeight * renderer.getPixelRatio() / 2296;
     const shadows = !!L.shadows && opts.shadows !== false;
     if (shadows !== renderer.shadowMap.enabled) {
       renderer.shadowMap.enabled = sun.castShadow = shadows;
@@ -141,9 +149,7 @@ export function createWorld(opts = {}) {
       scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
     }
     if (shadows && sun.shadow.mapSize.x !== L.shadows) { sun.shadow.mapSize.setScalar(L.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-    const post = opts.bloom !== false && L.post;
-    if (!post) { composer?.dispose(); composer = null; }
-    else if (!composer || L.post !== prev.post || L.ao !== prev.ao || L.scale !== prev.scale) { composer?.dispose(); composer = buildComposer(L.post, L.ao); }
+    if (!composer || L.msaa !== prev.msaa || L.bloom !== prev.bloom || L.ao !== prev.ao || L.scale !== prev.scale) { composer?.dispose(); composer = buildComposer(L); }
     if (world) { world.level = n; world.composer = composer; }
   }
   let composer = null, world = null;
@@ -153,6 +159,7 @@ export function createWorld(opts = {}) {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    pointScale.value = innerHeight * renderer.getPixelRatio() / 2296;
     composer?.setSize(innerWidth, innerHeight);
     if (composer?.grade) composer.grade.uniforms.aspect.value = innerWidth / innerHeight;
   });
@@ -205,9 +212,10 @@ export function createWorld(opts = {}) {
         const cpu0 = performance.now();
         if (!world.paused) { world.time += dt; for (const fn of updates) fn(dt, world.time); }
         sky.position.copy(camera.position);
-        sky.material.uniforms.sunDir.value.copy(sun.position).sub(sun.target.position).normalize();
-        sky.material.uniforms.sunCol.value.copy(sun.color);
-        sky.material.uniforms.time.value = world.time;
+        const su = sky.material.uniforms; // a game may swap in its own sky material (Cannon Cove) without these
+        su.sunDir?.value.copy(sun.position).sub(sun.target.position).normalize();
+        su.sunCol?.value.copy(sun.color);
+        if (su.time) su.time.value = world.time;
         gpuPoll();
         const timing = gpuBegin();
         composer ? composer.render() : renderer.render(scene, camera);
@@ -352,8 +360,8 @@ export function createParticles(world, max = 800) {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('size', new THREE.BufferAttribute(size, 1));
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-    vertexShader: 'attribute float size; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*300./-mv.z; gl_Position = projectionMatrix*mv; }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, uniforms: { uPx: pointScale },
+    vertexShader: 'attribute float size; uniform float uPx; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*300.*uPx/-mv.z; gl_Position = projectionMatrix*mv; }',
     fragmentShader: 'varying vec3 vC; void main(){ float d = length(gl_PointCoord-.5); if(d>.5) discard; gl_FragColor = vec4(vC*2., 1.-d*2.); }',
   });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; world.scene.add(pts);

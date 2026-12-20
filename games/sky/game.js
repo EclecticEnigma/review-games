@@ -4,7 +4,7 @@ import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../..
 import { sfx, music } from '../../shared/audio.js';
 
 const Q_TOTAL = clamp(+(new URLSearchParams(location.search).get('q') || 15), 1, 15);
-const world = createWorld({ sky: [0x1f2a78, 0xff9a66], fog: [0xff9f78, 220, 1100], far: 2400, shadowSize: 45, exposure: 1.0, bloom: { strength: 0.6, radius: 0.6, threshold: 0.9 } });
+const world = createWorld({ sky: [0x1f2a78, 0xff9a66], fog: [0xff9f78, 220, 1100], far: 2400, shadowSize: 45, exposure: 0.85, bloom: { strength: 0.35, radius: 0.5, threshold: 1.2 } }); // threshold above the white plane so only rings/sun glow
 const { scene, camera } = world;
 const LOW = world.low;
 const input = createInput({ buttons: [{ label: 'BOOST', code: 'ShiftLeft' }] });
@@ -16,8 +16,8 @@ const UP = V(0, 1, 0);
 const SUN_DIR = V(-0.7, 0.3, 0.55).normalize();
 
 // ---------- Lighting (sunset) ----------
-world.sun.color.set(0xffb27a); world.sun.intensity = 2.5;
-world.hemi.color.set(0xffd0b5); world.hemi.groundColor.set(0x2b4c74); world.hemi.intensity = 1.0;
+world.sun.color.set(0xffb27a); world.sun.intensity = 1.8;
+world.hemi.color.set(0xffd0b5); world.hemi.groundColor.set(0x2b4c74); world.hemi.intensity = 0.75;
 const fill = new THREE.DirectionalLight(0xff9ec4, 0.9); fill.position.set(0.4, 0.5, -1); scene.add(fill, fill.target);
 const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(60, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 1.3), fog: false, toneMapped: false, depthWrite: false }));
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
@@ -303,7 +303,7 @@ const respawnWind = (w, far) => { const a = rand(0, 6.28), r = rand(8, 34); w.x 
 for (let i = 0; i < NW; i++) { const w = {}; respawnWind(w, false); wl.push(w); }
 
 // ---------- Rings ----------
-const goldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.6, 0.25), toneMapped: false });
+const goldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.07, 0.17), toneMapped: false }); // under the bloom floor: a near gold ring flooded the screen
 const goldGeo = new THREE.TorusGeometry(7.5, 0.6, 10, 36);
 const goldRings = [], chains = [], rings = []; // rings: every crossable ring {c, n, r, mesh, used, kind}
 const CHAIN_N = 9;
@@ -327,7 +327,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.fl
 
 function makeQRing(C, slot, text, ci, R) {
   const col = new THREE.Color(CCOL[ci]), g = new THREE.Group();
-  const tor = new THREE.Mesh(new THREE.TorusGeometry(R, 0.95, 12, 44), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.9), toneMapped: false, fog: false }));
+  const tor = new THREE.Mesh(new THREE.TorusGeometry(R, 0.95, 12, 44), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.1), toneMapped: false, fog: false })); // stays under bloom threshold: a near ring otherwise floods the screen
   const glow = new THREE.Mesh(new THREE.TorusGeometry(R, 2.2, 10, 44), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 36), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, fog: false }));
   g.add(tor, glow, disc);

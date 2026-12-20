@@ -1,10 +1,10 @@
 // Star Blaster: on-rails 3D space shooter. Shoot the right answer asteroid in each ANSWER WAVE to earn power-ups.
 // World model: the ship sits at z=0 and the universe scrolls toward the camera (+z). Everything "ahead" has z < 0.
-import { THREE, createWorld, model, fit, createInput, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
+import { THREE, pointScale, createWorld, model, fit, createInput, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
 import { createQuiz, showIntro, showResults, hud, toast } from '../../shared/quiz.js';
 import { sfx, music } from '../../shared/audio.js';
 
-const world = createWorld({ sky: [0x050719, 0x1b1556], fog: false, shadows: false, bloom: { strength: 0.85, radius: 0.7, threshold: 0.9 }, exposure: 1.0, envIntensity: 0.7, fov: 64, far: 2800 });
+const world = createWorld({ sky: [0x050719, 0x1b1556], fog: false, shadows: false, ao: false, bloom: { strength: 0.85, radius: 0.7, threshold: 0.9 }, exposure: 0.85, envIntensity: 0.35, fov: 64, far: 2800 });
 const { scene, camera } = world;
 const LOW = world.low;
 const input = createInput({ buttons: [{ label: 'BOMB', code: 'Space' }] });
@@ -75,6 +75,9 @@ const nebTex = (() => {
     const x = rand(60, 196), y = rand(60, 196), r = rand(40, 100), gr = g.createRadialGradient(x, y, 0, x, y, r);
     gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
   }
+  // Round fade to zero before the texture edge: blobs ran past it and showed as hard-edged squares.
+  const m = g.createRadialGradient(128, 128, 0, 128, 128, 128); m.addColorStop(0.55, '#fff'); m.addColorStop(1, 'rgba(255,255,255,0)');
+  g.globalCompositeOperation = 'destination-in'; g.fillStyle = m; g.fillRect(0, 0, 256, 256);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 const nebulae = [];
@@ -122,8 +125,8 @@ const sparks = (() => {
   const max = LOW ? 600 : 2200, pos = new Float32Array(max * 3), col = new Float32Array(max * 3), vel = new Float32Array(max * 3), life = new Float32Array(max), size = new Float32Array(max);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('size', new THREE.BufferAttribute(size, 1));
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-    vertexShader: 'attribute float size; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*300./-mv.z; gl_Position = projectionMatrix*mv; }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, uniforms: { uPx: pointScale },
+    vertexShader: 'attribute float size; uniform float uPx; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); gl_PointSize = size*300.*uPx/-mv.z; gl_Position = projectionMatrix*mv; }',
     fragmentShader: 'varying vec3 vC; void main(){ float d = length(gl_PointCoord-.5); if(d>.5) discard; gl_FragColor = vec4(vC*2., 1.-d*2.); }',
   });
   const pts = new THREE.Points(g, mat); pts.frustumCulled = false; scene.add(pts);
@@ -166,7 +169,7 @@ function setTheme(i, instant) {
   theme = i; const T = THEMES[i];
   world.setSky(T.sky[0], T.sky[1]);
   themeTarget.hemiS.set(T.hemi[0]); themeTarget.hemiG.set(T.hemi[1]); themeTarget.sun.set(T.sun[0]);
-  world.hemi.intensity = T.hemi[2]; world.sun.intensity = T.sun[1];
+  world.hemi.intensity = T.hemi[2] * 0.75; world.sun.intensity = T.sun[1] * 0.7; // toned down: the pale ship washed out
   if (instant) { world.hemi.color.copy(themeTarget.hemiS); world.hemi.groundColor.copy(themeTarget.hemiG); world.sun.color.copy(themeTarget.sun); }
 }
 world.sun.position.set(-25, 35, 40);
@@ -177,7 +180,10 @@ spawnPlanets(THEMES[0], -850);
 const P = { x: 0, y: 0, vx: 0, vy: 0, hull: 100, shield: 0, inv: 0, fireT: 0, side: 1, spread: 0, rapid: 0, bombs: 0, score: 0, combo: 0, comboT: 0, deaths: 0, kills: 0, alive: true, shots: 0 };
 const ship = new THREE.Group(); scene.add(ship);
 const body = await M('space-kit', 'craft_speederA', 3.6, 'x'); ship.add(body);
-const engines = [-0.9, 0.9].map(x => { const e = glow(0x66e0ff, 2.2, 0.9, 2); e.position.set(x, 0.35, 1.9); ship.add(e); return e; });
+// Hull a shade darker so it reads against bright nebulae and its own engine glow.
+body.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.72); } });
+// Engine glows dim (0.55): they sit between camera and hull and washed the ship out.
+const engines = [-0.9, 0.9].map(x => { const e = glow(0x66e0ff, 1, 0.55, 2); e.position.set(x, 0.35, 1.9); ship.add(e); return e; });
 const bubble = new THREE.Mesh(new THREE.SphereGeometry(2.7, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5cc8ff).multiplyScalar(1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 bubble.position.set(0, 0.4, 0.2); ship.add(bubble);
 let bubbleFlash = 0;
@@ -220,10 +226,20 @@ for (const [name, k] of Object.entries(KINDS)) {
     enemies.push({ name, k, g, mdl, alive: false, hp: 0, r: k.r, t: 0, bx: 0, by: 0, amp: 0, freq: 1, ph: 0, fireT: 0, pat: 'line', pulse: 0, lastX: 0 });
   }
 }
+// Far objects start as a speck and scale up over GROW units of travel, so nothing pops into view at full size.
+const GROW = 110;
+const born = (g, base = 1) => { g.userData.born = g.position.z; g.userData.base = base; g.scale.setScalar(0.001); };
+function growIn(list) {
+  for (const o of list) {
+    const g = o.g; if (!g.visible || g.userData.born == null) continue;
+    const k = clamp((g.position.z - g.userData.born) / GROW, 0, 1);
+    g.scale.setScalar(g.userData.base * Math.max(k * k * (3 - 2 * k), 0.001));
+  }
+}
 function spawnEnemy(name, x, y, z, o = {}) {
   const e = enemies.find(e => e.name === name && !e.alive); if (!e) return null;
   Object.assign(e, { alive: true, hp: e.k.hp, t: 0, bx: x, by: y, amp: 0, freq: 1, ph: 0, pat: 'line', pulse: 0, fireT: rand(1, 2.5), lastX: x }, o);
-  e.g.position.set(x, y, z); e.g.visible = true; e.g.scale.setScalar(1); return e;
+  e.g.position.set(x, y, z); e.g.visible = true; born(e.g); return e;
 }
 function formation(name, pat, n) {
   const mid = (n - 1) / 2, bx = rand(-9, 9), by = rand(-5, 5), z0 = -175, f = 1 + diff * 0.4;
@@ -245,8 +261,8 @@ const rocks = [];
 }
 function spawnRock() {
   const r = rocks.find(r => !r.alive); if (!r) return;
-  r.alive = true; r.hp = 3; r.r = 2.6; r.g.visible = true; r.g.scale.setScalar(rand(0.8, 1.35)); r.r *= r.g.scale.x;
-  r.g.position.set(rand(-16, 16), rand(-8, 8), -230);
+  const sc = rand(0.8, 1.35); r.alive = true; r.hp = 3; r.r = 2.6 * sc; r.g.visible = true;
+  r.g.position.set(rand(-16, 16), rand(-8, 8), -230); born(r.g, sc);
 }
 
 // ---------- Scenery: asteroid shell + big landmarks for scale ----------
@@ -262,6 +278,7 @@ function resetScenery(o, anywhere) {
   const side = Math.random() < 0.5 ? -1 : 1;
   o.g.position.set(side * rand(30, 130), rand(-70, 70), anywhere ? rand(-420, 20) : rand(-440, -400));
   o.g.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+  if (!anywhere) born(o.g);
 }
 const landmarks = [];
 {
@@ -280,7 +297,7 @@ function spawnLandmark() {
   const l = landmarks.filter(l => l.theme === theme && !l.active), o = pick(l.length ? l : landmarks.filter(l => l.theme === theme)); if (!o || o.active) return;
   o.active = true; o.g.visible = true;
   const side = Math.random() < 0.5 ? -1 : 1;
-  o.g.position.set(side * rand(48, 85), rand(-35, 15), -520); o.g.rotation.set(rand(-0.3, 0.3), rand(0, 6.28), rand(-0.3, 0.3));
+  o.g.position.set(side * rand(48, 85), rand(-35, 15), -520); o.g.rotation.set(rand(-0.3, 0.3), rand(0, 6.28), rand(-0.3, 0.3)); born(o.g);
 }
 
 // ---------- Pickups ----------
@@ -390,7 +407,7 @@ function startWave() {
   targets.forEach((T, i) => {
     if (T.label) { T.g.remove(T.label); T.label.material.map.dispose(); T.label.material.dispose(); T.label = null; }
     if (i >= n) { T.on = false; T.g.visible = false; return; }
-    T.on = true; T.g.visible = true; T.i = i; T.g.position.set(xs[i], rand(-3, 3), -165); T.g.scale.setScalar(1);
+    T.on = true; T.g.visible = true; T.i = i; T.g.position.set(xs[i], rand(-3, 3), -165); born(T.g);
     T.label = textPlane(q.choices[i], 10.5, { w: 640, h: 320, font: 'bold 76px system-ui', bg: 'rgba(8,10,34,0.9)', border: css(TC[i]) });
     T.label.position.set(0, 6.4, 0); T.g.add(T.label);
   });
@@ -558,8 +575,8 @@ world.onUpdate((dt, t) => {
   ship.position.set(P.x, P.y + (state === 'intro' ? Math.sin(t * 1.5) * 0.25 : 0), 0);
   ship.rotation.z = damp(ship.rotation.z, -P.vx * 0.04, 8, dt); ship.rotation.x = damp(ship.rotation.x, P.vy * 0.02, 8, dt); ship.rotation.y = damp(ship.rotation.y, -P.vx * 0.012, 8, dt);
   body.visible = P.alive && (P.inv <= 0 || Math.floor(t * 18) % 2 === 0);
-  const pulse = 1.6 + Math.sin(t * 40) * 0.25 + scroll * 0.012; engines.forEach(e => { e.scale.setScalar(pulse); });
-  if (ship.visible) for (const s of [-0.9, 0.9]) sparks.spawn(P.x + s, P.y + 0.3, 1.9, rand(-0.4, 0.4), rand(-0.4, 0.4), rand(5, 9), 0.3 + scroll * 0.001, 0.32, trans > 0 ? 0xffffff : 0x66e0ff);
+  const pulse = (1.6 + Math.sin(t * 40) * 0.25 + scroll * 0.012) * 0.6; engines.forEach(e => { e.scale.setScalar(pulse); }); // 0.6: full-size halos hid the hull
+  if (ship.visible) for (const s of [-0.9, 0.9]) sparks.spawn(P.x + s, P.y + 0.3, 1.9, rand(-0.4, 0.4), rand(-0.4, 0.4), rand(5, 9), 0.3 + scroll * 0.001, 0.13, trans > 0 ? 0xffffff : 0x66e0ff); // small: spawned next to the camera, bigger ones covered the hull
   bubbleFlash = Math.max(0, bubbleFlash - dt * 2.5);
   bubble.material.opacity = P.shield > 0 ? 0.07 + bubbleFlash * 0.35 + Math.sin(t * 5) * 0.015 : bubbleFlash * 0.3;
   bubble.visible = bubble.material.opacity > 0.01;
@@ -636,7 +653,7 @@ world.onUpdate((dt, t) => {
     if (!hit) for (const r of rocks) {
       if (!r.alive) continue; const rp = r.g.position;
       if (Math.abs(m.z - rp.z) < r.r + step * 0.6 + 1 && Math.hypot(m.x - rp.x, m.y - rp.y) < r.r + 0.5) {
-        r.hp--; r.g.scale.setScalar(r.g.scale.x * 1.08); hit = true; snd('hit', 0.06); for (let i = 0; i < 4; i++) { const [dx, dy] = rv(); sparks.spawn(m.x, m.y, m.z, dx * 6, dy * 6, 6, 0.3, 0.4, 0xffd0a0); }
+        r.hp--; r.g.userData.base *= 1.08; hit = true; snd('hit', 0.06); for (let i = 0; i < 4; i++) { const [dx, dy] = rv(); sparks.spawn(m.x, m.y, m.z, dx * 6, dy * 6, 6, 0.3, 0.4, 0xffd0a0); }
         if (r.hp <= 0) killRock(r); break;
       }
     }
@@ -662,7 +679,7 @@ world.onUpdate((dt, t) => {
     else { p.x = clamp(e.bx + Math.sin(e.t * e.freq + e.ph) * e.amp, -19, 19); p.y = clamp(e.by + Math.cos(e.t * e.freq * 0.7 + e.ph) * e.amp * 0.35, -10, 10); }
     const dx = p.x - e.lastX; e.lastX = p.x;
     e.g.rotation.z = damp(e.g.rotation.z, -dx / Math.max(dt, 0.001) * 0.035, 8, dt); e.g.rotation.y = dx / Math.max(dt, 0.001) * 0.015;
-    e.pulse = Math.max(0, e.pulse - dt * 6); e.g.scale.setScalar(1 + e.pulse * 0.18);
+    e.pulse = Math.max(0, e.pulse - dt * 6); e.g.userData.base = 1 + e.pulse * 0.18;
     if (e.k.fire && !wave && p.z > -120 && p.z < -18 && P.alive && state !== 'end') {
       if ((e.fireT -= dt) <= 0) {
         e.fireT = e.k.fire * rand(0.85, 1.25) * (1.25 - diff * 0.4);
@@ -696,6 +713,7 @@ world.onUpdate((dt, t) => {
       if (k.type === 'repair') { P.hull = Math.min(100, P.hull + 30); toast('+30 HULL', { size: 'small', color: '#7dff9a' }); } else { P.shield = Math.min(100, P.shield + 30); bubbleFlash = 1; toast('+30 SHIELD', { size: 'small', color: '#7be0ff' }); }
     } else if (p.z > 14) { k.alive = false; k.g.visible = false; }
   }
+  growIn(scenery); growIn(landmarks); growIn(rocks); growIn(enemies); growIn(targets);
 });
 
 // ---------- Boot ----------
