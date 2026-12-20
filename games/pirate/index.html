@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cannon Cove · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #minimap { position: fixed; right: 14px; top: 70px; width: 170px; height: 170px; border-radius: 50%; background: rgba(16,24,48,.55); border: 2px solid rgba(255,230,180,.35); z-index: 10; }
+  .bar { display: inline-block; width: 120px; height: 12px; border-radius: 6px; background: rgba(0,0,0,.45); vertical-align: middle; overflow: hidden; margin-left: 6px; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg,#ff5d5d,#ffd34d,#5dff8a); background-size: 120px 100%; transition: width .2s; }
+  #ammo { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 5px; z-index: 10; padding: 10px 14px; border-radius: 999px; background: rgba(16,20,38,.65); border: 1px solid rgba(255,255,255,.18); }
+  #ammo b { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #8a93a8, #1b1f2b 70%); box-shadow: 0 2px 0 rgba(0,0,0,.5); transition: transform .15s, opacity .15s; }
+  #ammo b.gone { opacity: .15; transform: scale(.6); }
+  #ammo.low { animation: lowpulse .6s infinite alternate; }
+  @keyframes lowpulse { to { box-shadow: 0 0 22px #ff5d5d; border-color: #ff5d5d; } }
+  #special { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 10; font-weight: 900; font-size: 18px; padding: 6px 16px; border-radius: 999px; background: rgba(16,20,38,.8); border: 2px solid var(--c, #ffd34d); color: var(--c, #ffd34d); display: none; text-shadow: 0 2px 0 rgba(0,0,0,.4); animation: rg-pop .35s; }
+  .cbtn { position: fixed; bottom: 18px; z-index: 11; width: 120px; height: 62px; border-radius: 18px; border: 2px solid rgba(255,255,255,.25); background: rgba(16,20,38,.7); color: #fff; font: 900 17px system-ui; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; position: fixed; overflow: hidden; }
+  .cbtn small { display: block; font-size: 12px; opacity: .6; }
+  .cbtn::after { content: ''; position: absolute; left: 0; bottom: 0; height: 100%; width: calc(var(--cd, 0) * 100%); background: rgba(0,0,0,.55); pointer-events: none; }
+  .cbtn.glow { border-color: #ffd34d; box-shadow: 0 0 22px #ffb020; background: rgba(120,70,10,.8); }
+  #fireL { left: calc(50% - 290px); } #fireR { left: calc(50% + 170px); }
+  #reload { position: fixed; bottom: 18px; left: calc(50% + 300px); z-index: 11; width: 100px; height: 62px; border-radius: 18px; border: 2px solid #5db8ff; background: rgba(16,40,70,.8); color: #fff; font: 900 16px system-ui; cursor: pointer; touch-action: none; }
+  #reload small { display: block; font-size: 12px; opacity: .6; }
+  #reload.pulse { animation: lowpulse .5s infinite alternate; }
+  #arrow { position: fixed; left: 50%; top: 50%; width: 0; height: 0; z-index: 9; pointer-events: none; display: none; }
+  #arrow::before { content: '➤'; position: absolute; left: -20px; top: -24px; font-size: 40px; color: #ff6b5d; text-shadow: 0 0 10px #000; transform: rotate(-90deg); }
+  #hurt { position: fixed; inset: 0; pointer-events: none; z-index: 8; box-shadow: inset 0 0 160px 40px rgba(255,40,20,.75); opacity: 0; transition: opacity .5s; }
+  #hurt.on { opacity: 1; transition: none; }
+  @media (max-width: 900px) {
+    #fireL { left: auto; right: 150px; bottom: 100px; } #fireR { left: auto; right: 14px; bottom: 100px; } #reload { left: auto; right: 14px; bottom: 18px; }
+    #minimap { width: 110px; height: 110px; top: 60px; right: 8px; } #ammo { bottom: 8px; transform: translateX(-50%) scale(.8); }
+  }
+</style>
+</head>
+<body>
+<div class="rg-loading">Hoisting the sails…</div>
+<canvas id="minimap" width="340" height="340"></canvas>
+<div id="arrow"></div>
+<div id="hurt"></div>
+<div id="special"></div>
+<div id="ammo"></div>
+<button class="cbtn" id="fireL">◀ FIRE<small>Q</small></button>
+<button class="cbtn" id="fireR">FIRE ▶<small>E</small></button>
+<button id="reload">⚓ RELOAD<small>R</small></button>
+<script type="module" src="game.js"></script>
+</body>
+</html>

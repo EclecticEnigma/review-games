@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marble Rush · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #speed { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); font-weight: 900; font-size: 38px; z-index: 10; text-shadow: 0 4px 0 rgba(0,0,0,.4); pointer-events: none; }
+  #speed small { font-size: 15px; opacity: .75; }
+  #lines { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .15s;
+    background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0) 0 2.2deg, rgba(255,255,255,.5) 2.4deg 2.8deg, rgba(255,255,255,0) 3deg 5.2deg);
+    -webkit-mask-image: radial-gradient(ellipse at center, transparent 38%, #000 85%); mask-image: radial-gradient(ellipse at center, transparent 38%, #000 85%); }
+  #flash { position: fixed; inset: 0; z-index: 30; pointer-events: none; background: #fff; opacity: 0; transition: opacity .5s ease-out; }
+  #flash.on { opacity: .9; transition: none; }
+  #fork { position: fixed; left: 14px; bottom: 14px; z-index: 10; pointer-events: none; padding: 8px 14px; border-radius: 14px; font-weight: 800; background: rgba(16,20,38,.7); border: 1px solid rgba(255,255,255,.15); }
+  @media (max-width: 640px) { #speed { font-size: 26px; bottom: 150px; } }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Marble Rush…</div>
+<div id="lines"></div>
+<div id="flash"></div>
+<div id="fork"></div>
+<div id="speed">0 <small>km/h</small></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

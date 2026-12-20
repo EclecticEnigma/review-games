@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question Sets · Review Games</title>
+<link rel="stylesheet" href="shared/ui.css">
+<style>
+  html, body { overflow: auto; touch-action: auto; user-select: auto; background: #0d1226; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
+  a { color: #ffd166; }
+  h1 { margin: 6px 0 4px; font-size: 40px; font-weight: 900; }
+  .cols { display: grid; grid-template-columns: 260px 1fr; gap: 20px; margin-top: 18px; }
+  .panel { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 16px; }
+  .list button { display: block; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 6px; border-radius: 12px; border: 0; background: rgba(255,255,255,.08); color: #fff; font-weight: 800; cursor: pointer; font-size: 15px; }
+  .list button.on { background: #ffb020; color: #1d1300; }
+  .list small { display: block; font-weight: 600; opacity: .7; }
+  label { display: block; font-weight: 800; margin: 10px 0 6px; font-size: 14px; letter-spacing: .04em; }
+  input[type=text], textarea { width: 100%; font: 15px/1.45 ui-monospace, Menlo, monospace; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: #0a0f22; color: #fff; }
+  input[type=text] { font-family: inherit; font-weight: 800; font-size: 18px; }
+  textarea { min-height: 360px; resize: vertical; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .rg-btn { font-size: 16px; padding: 10px 18px; }
+  .help { font-size: 14px; opacity: .8; line-height: 1.5; }
+  .help code { background: rgba(255,255,255,.1); padding: 1px 6px; border-radius: 6px; }
+  #msg { font-weight: 800; color: #5dff8a; }
+  #msg.err { color: #ff8080; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="index.html">← All games</a>
+  <h1>Question Sets</h1>
+  <div class="help">Sets are saved in this browser. The set marked <b>Active</b> is used by every game. You can also open a game with <code>?set=Set name</code>.</div>
+  <div class="cols">
+    <div class="panel"><div class="list" id="list"></div><button class="rg-btn ghost" id="new" style="width:100%">＋ New set</button></div>
+    <div class="panel">
+      <label for="name">Set name</label><input type="text" id="name">
+      <label for="text">Questions</label>
+      <div class="help">One question per line. <b>Put the right answer first</b>, then 1 to 3 wrong answers, split with <code>|</code>. The games shuffle the order.<br>
+        <code>Which word is a noun? | happiness | quickly | jump | blue</code><br>
+        Or paste a vocab list as <code>word | meaning</code> (or tab-separated, like a Quizlet export): the editor makes the wrong answers from the other meanings.</div>
+      <textarea id="text" spellcheck="false"></textarea>
+      <div class="row">
+        <button class="rg-btn" id="save">Save</button>
+        <button class="rg-btn ghost" id="active">Make active</button>
+        <button class="rg-btn ghost" id="export">Download file</button>
+        <label class="rg-btn ghost" style="margin:0">Load file<input type="file" id="import" accept=".json" hidden></label>
+        <button class="rg-btn ghost" id="del">Delete</button>
+        <span id="msg"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<script type="module">
+import sample from './shared/sample-questions.js';
+const $ = id => document.getElementById(id);
+let sets = JSON.parse(localStorage.getItem('rg.sets') || '{}');
+let cur = localStorage.getItem('rg.active') && sets[localStorage.getItem('rg.active')] ? localStorage.getItem('rg.active') : Object.keys(sets)[0] ?? null;
+const save = () => localStorage.setItem('rg.sets', JSON.stringify(sets));
+const msg = (t, err) => { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; };
+
+const toText = s => s.questions.map(q => [q.q, q.choices[q.answer], ...q.choices.filter((c, i) => i !== q.answer)].join(' | ')).join('\n');
+function parse(text) {
+  const rows = text.split('\n').map(l => l.trim()).filter(Boolean).map(l => (l.includes('|') ? l.split('|') : l.split('\t')).map(x => x.trim()).filter(Boolean));
+  const bad = rows.findIndex(r => r.length < 2);
+  if (bad >= 0) throw new Error(`Line ${bad + 1} needs a question and at least one answer.`);
+  const pairs = rows.filter(r => r.length === 2), meanings = pairs.map(r => r[1]);
+  return rows.map(r => {
+    if (r.length > 2) return { q: r[0], choices: r.slice(1, 5), answer: 0 };
+    // word | meaning: build 3 wrong answers from other meanings
+    const others = meanings.filter(m => m !== r[1]).sort(() => Math.random() - .5).slice(0, 3);
+    if (!others.length) throw new Error(`"${r[0]}" has only one answer. Add wrong answers, or add more vocab lines.`);
+    return { q: `What does "${r[0]}" mean?`, choices: [r[1], ...others], answer: 0 };
+  });
+}
+function render() {
+  const L = $('list'); L.innerHTML = '';
+  const act = localStorage.getItem('rg.active');
+  for (const [k, s] of Object.entries(sets)) {
+    const b = document.createElement('button'); b.className = k === cur ? 'on' : '';
+    b.innerHTML = `${s.name}<small>${s.questions.length} questions${k === act ? ' · Active' : ''}</small>`;
+    b.onclick = () => { cur = k; render(); }; L.append(b);
+  }
+  const s = sets[cur];
+  $('name').value = s?.name ?? ''; $('text').value = s ? toText(s) : '';
+  for (const id of ['save', 'active', 'export', 'del']) $(id).disabled = !s;
+  if (!s) msg('No sets yet. Press "New set". Games use the built-in sample until then.');
+}
+$('new').onclick = () => {
+  const k = 'set' + Date.now();
+  sets[k] = { name: 'New set', questions: sample.questions.slice(0, 3) }; cur = k; save(); render(); $('name').select();
+};
+$('save').onclick = () => {
+  try { const qs = parse($('text').value); if (!qs.length) throw new Error('Add at least one question.'); sets[cur] = { name: $('name').value.trim() || 'Untitled', questions: qs }; save(); render(); msg(`Saved ${qs.length} questions.`); }
+  catch (e) { msg(e.message, true); }
+};
+$('active').onclick = () => { localStorage.setItem('rg.active', cur); render(); msg('Active: games now use this set.'); };
+$('del').onclick = () => { if (!confirm(`Delete "${sets[cur].name}"? This cannot be undone.`)) return; delete sets[cur]; if (localStorage.getItem('rg.active') === cur) localStorage.removeItem('rg.active'); cur = Object.keys(sets)[0] ?? null; save(); render(); };
+$('export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(sets[cur], null, 1)], { type: 'application/json' })); a.download = sets[cur].name + '.json'; a.click(); };
+$('import').onchange = async e => {
+  try { const s = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(s.questions)) throw new Error('That file is not a question set.'); const k = 'set' + Date.now(); sets[k] = { name: s.name || 'Imported', questions: s.questions }; cur = k; save(); render(); msg('Loaded.'); }
+  catch (err) { msg(err.message, true); }
+};
+render();
+</script>
+</body>
+</html>

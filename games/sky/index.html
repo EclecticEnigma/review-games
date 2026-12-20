@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sky Rings · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #boost { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(340px, 44vw); height: 22px; border-radius: 999px; z-index: 10;
+    background: rgba(16,20,38,.7); border: 2px solid rgba(255,255,255,.3); overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  #boostfill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff9a1f, #ffe14d); transition: background .2s; }
+  #boost.on #boostfill { background: linear-gradient(90deg, #35d0ff, #b6f4ff); box-shadow: 0 0 18px #35d0ff; }
+  #boost.low #boostfill { background: #ff5a5a; }
+  #boost span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 900; letter-spacing: .15em; text-shadow: 0 1px 2px #000; }
+  #wp { position: fixed; z-index: 9; pointer-events: none; transform: translate(-50%, -50%); text-align: center; font-weight: 900; font-size: 15px; text-shadow: 0 2px 4px #000; display: none; }
+  #wp i { display: block; font-style: normal; font-size: 30px; color: #ffe14d; filter: drop-shadow(0 0 8px #ff9a1f); animation: bob 1s ease-in-out infinite alternate; }
+  @keyframes bob { to { transform: translateY(8px); } }
+  #arrow { position: fixed; z-index: 9; pointer-events: none; font-size: 46px; color: #ffe14d; filter: drop-shadow(0 0 10px #ff9a1f) drop-shadow(0 3px 0 rgba(0,0,0,.5)); display: none; transform: translate(-50%, -50%); }
+  #arrow small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%) rotate(var(--un)); font-size: 15px; font-weight: 900; color: #fff; text-shadow: 0 2px 4px #000; white-space: nowrap; }
+  #cloudfx { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #fff4ee 20%, #ffd9cf 100%); opacity: 0; pointer-events: none; z-index: 8; }
+  #flash { position: fixed; inset: 0; box-shadow: inset 0 0 160px 40px rgba(255,40,40,.85); opacity: 0; pointer-events: none; z-index: 9; }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Sky Rings…</div>
+<div id="cloudfx"></div><div id="flash"></div>
+<div id="wp"><i>▼</i><span></span></div>
+<div id="arrow">▲<small></small></div>
+<div id="boost"><div id="boostfill"></div><span>BOOST</span></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

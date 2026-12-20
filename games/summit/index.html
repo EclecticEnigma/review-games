@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Summit Scramble · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #meter { position: fixed; right: 18px; top: 90px; bottom: 90px; width: 14px; border-radius: 9px; background: rgba(16,20,38,.6); border: 1px solid rgba(255,255,255,.25); z-index: 10; }
+  #meter .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 9px; background: linear-gradient(0deg,#5dff8a,#ffd34d,#ff7a5c); height: 0; }
+  #meter .mk { position: absolute; left: -5px; width: 24px; height: 4px; border-radius: 2px; background: #fff; opacity: .8; }
+  #meter .mk.done { background: #5dff8a; opacity: 1; }
+  #meter .you { position: absolute; left: -9px; width: 32px; height: 32px; margin-bottom: -16px; font-size: 24px; text-align: center; line-height: 32px; transition: bottom .1s; }
+  #meter .top { position: absolute; top: -26px; left: -8px; font-size: 22px; }
+  #hint { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; font-weight: 800; font-size: 14px; opacity: .75; text-shadow: 0 2px 0 rgba(0,0,0,.5); pointer-events: none; }
+  @media (pointer: coarse) { #hint { display: none; } }
+  @media (max-width: 640px) { #meter { top: 70px; bottom: 200px; right: 8px; } }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Summit Scramble…</div>
+<div id="meter"><div class="top">🏔️</div><div class="fill"></div><div class="you">🧗</div></div>
+<div id="hint">Q / E or drag: turn camera</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

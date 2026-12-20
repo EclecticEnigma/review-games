@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turbo Track · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #minimap { position: fixed; right: 14px; bottom: 14px; width: 200px; height: 200px; border-radius: 20px; background: rgba(16,20,38,.7); border: 1px solid rgba(255,255,255,.15); z-index: 10; }
+  #speed { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); font-weight: 900; font-size: 42px; z-index: 10; text-shadow: 0 4px 0 rgba(0,0,0,.4); }
+  #speed small { font-size: 16px; opacity: .7; }
+  #item { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); width: 84px; height: 84px; border-radius: 22px; background: rgba(16,20,38,.8); border: 3px solid #ffd34d;
+    display: none; place-items: center; font-size: 44px; z-index: 10; box-shadow: 0 0 30px rgba(255,211,77,.5); }
+  #item.show { display: grid; animation: rg-pop .35s; }
+  #item span { position: absolute; bottom: -24px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+  @media (max-width: 640px) { #minimap { width: 120px; height: 120px; bottom: 170px; } }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Turbo Track…</div>
+<canvas id="minimap" width="400" height="400"></canvas>
+<div id="speed">0 <small>km/h</small></div>
+<div id="item"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

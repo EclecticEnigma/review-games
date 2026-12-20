@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deep Cast · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  #hint { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; padding: 9px 20px; border-radius: 999px; background: rgba(16,20,38,.62);
+    border: 1px solid rgba(255,255,255,.14); font-weight: 800; font-size: clamp(14px, 1.7vw, 19px); white-space: nowrap; pointer-events: none; backdrop-filter: blur(6px); transition: opacity .3s; }
+  #hint.hot { background: rgba(255,90,60,.85); animation: rg-pop .25s; font-size: clamp(20px, 3vw, 32px); }
+  #power { position: fixed; left: 50%; bottom: 78px; transform: translateX(-50%); width: min(360px, 70vw); z-index: 10; display: none; text-align: center; font-weight: 800; font-size: 14px; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  #power .bar { height: 22px; border-radius: 14px; background: rgba(10,14,30,.7); border: 2px solid rgba(255,255,255,.35); overflow: hidden; margin-bottom: 4px; }
+  #power .fill { height: 100%; width: 0; background: linear-gradient(90deg, #5dd6ff, #7dffb0 55%, #ffd24d 85%, #ff7a4a); }
+  #fight { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); width: min(560px, 92vw); z-index: 10; display: none; text-align: center; font-weight: 800; text-shadow: 0 2px 0 rgba(0,0,0,.55); }
+  #fight .lbl { display: flex; justify-content: space-between; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 2px 6px; opacity: .9; }
+  #tbar { position: relative; height: 34px; border-radius: 18px; overflow: hidden; border: 3px solid rgba(255,255,255,.55); box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    background: linear-gradient(90deg, #2d6aa8 0, #2d6aa8 var(--lo, 35%), #2fd36a var(--lo, 35%), #2fd36a var(--hi, 70%), #e5483a var(--hi, 70%)); }
+  #tbar.danger { animation: shk .12s infinite; border-color: #ff5a4a; }
+  @keyframes shk { 50% { transform: translateX(2px); } }
+  #tneedle { position: absolute; top: -4px; bottom: -4px; width: 8px; margin-left: -4px; background: #fff; border-radius: 4px; box-shadow: 0 0 10px #fff, 0 0 0 2px rgba(0,0,0,.5); }
+  #dbar { position: relative; height: 18px; margin-top: 10px; border-radius: 12px; background: rgba(10,14,30,.7); border: 2px solid rgba(255,255,255,.35); }
+  #dfill { height: 100%; width: 0; border-radius: 10px; background: linear-gradient(90deg, #ffd24d, #7dffb0); }
+  #dbar .q { position: absolute; top: -22px; transform: translateX(-50%); font-size: 18px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.6)); }
+  #dbar .q.done { opacity: .25; }
+  #strain { height: 6px; margin: 8px 30px 0; border-radius: 4px; background: rgba(10,14,30,.6); overflow: hidden; opacity: 0; transition: opacity .2s; }
+  #strain i { display: block; height: 100%; width: 0; background: #ff5a4a; }
+  #surge { color: #ffd24d; height: 22px; font-size: 16px; }
+  #card { position: fixed; right: 5vw; top: 50%; transform: translateY(-50%); width: min(330px, 86vw); z-index: 20; display: none; padding: 20px 22px; border-radius: 24px;
+    background: linear-gradient(160deg, rgba(36,44,84,.94), rgba(18,22,44,.96)); border: 3px solid var(--rc, #fff); box-shadow: 0 0 40px var(--rc, #fff), 0 24px 60px rgba(0,0,0,.5); text-align: center; }
+  #card.show { display: block; animation: rg-pop .4s cubic-bezier(.2,1.5,.4,1); }
+  #card .rar { font-weight: 900; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; color: var(--rc); }
+  #card .nm { font-size: 30px; font-weight: 900; margin: 4px 0; line-height: 1.1; }
+  #card .st { font-size: 28px; color: #ffd24d; letter-spacing: 4px; text-shadow: 0 2px 0 #7a4a00; }
+  #card .meta { display: flex; justify-content: center; gap: 22px; margin-top: 10px; font-weight: 800; font-size: 18px; }
+  #card .meta small { display: block; font-size: 11px; opacity: .65; letter-spacing: .1em; text-transform: uppercase; }
+  #card .new { display: inline-block; margin-top: 10px; padding: 3px 12px; border-radius: 99px; background: #ff4d6d; font-weight: 900; font-size: 13px; letter-spacing: .1em; }
+  #card .go { margin-top: 12px; font-size: 13px; opacity: .65; font-weight: 700; }
+  #jbtn { position: fixed; top: 14px; right: 170px; z-index: 30; width: auto; padding: 0 14px; font-size: 16px; font-weight: 800; gap: 6px; }
+  #journal { position: fixed; inset: 0; z-index: 45; display: none; place-items: center; background: rgba(6,10,24,.78); backdrop-filter: blur(4px); padding: 14px; }
+  #journal.show { display: grid; animation: rg-fade .2s; }
+  #journal .panel { width: min(980px, 96vw); max-height: 92vh; overflow: auto; padding: 22px; border-radius: 28px; background: linear-gradient(160deg, rgba(28,50,74,.97), rgba(14,24,44,.98)); border: 2px solid rgba(255,255,255,.18); }
+  #journal h2 { margin: 0 0 4px; font-size: 28px; } #journal .sub { opacity: .7; font-weight: 700; margin-bottom: 14px; }
+  #jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .jc { border-radius: 18px; padding: 12px; text-align: center; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.1); }
+  .jc .sw { height: 64px; border-radius: 12px; display: grid; place-items: center; font-size: 38px; margin-bottom: 8px; }
+  .jc.unk .sw { background: #1b2740 !important; filter: grayscale(1) brightness(.4); } .jc b { display: block; font-size: 16px; } .jc .rr { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .jc .ss { font-size: 13px; opacity: .8; margin-top: 4px; font-weight: 700; }
+  #jclose { margin-top: 16px; }
+  @media (max-width: 700px) { #card { right: 50%; transform: translate(50%, -50%); top: 38%; } #jbtn { right: 160px; } }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Deep Cast…</div>
+<div id="hint"></div>
+<div id="power"><div class="bar"><div class="fill" id="pfill"></div></div>CAST POWER · farther = rarer fish</div>
+<div id="fight">
+  <div id="surge"></div>
+  <div class="lbl"><span>slack</span><span>LINE TENSION</span><span>strain</span></div>
+  <div id="tbar"><div id="tneedle"></div></div>
+  <div id="strain"><i id="sfill"></i></div>
+  <div class="lbl" style="margin-top:6px"><span>Fish far away</span><span id="rarlbl"></span><span>Landed!</span></div>
+  <div id="dbar"><div id="dfill"></div></div>
+</div>
+<div id="card"></div>
+<button class="rg-icon" id="jbtn" title="Fishing journal (J)">📖 Journal</button>
+<div id="journal"><div class="panel"><h2>📖 Fishing Journal</h2><div class="sub" id="jsub"></div><div id="jgrid"></div><button class="rg-btn go" id="jclose">Close (J)</button></div></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

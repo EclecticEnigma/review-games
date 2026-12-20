@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Lane Legends · Review Games</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+<style>
+  html, body { touch-action: none; overscroll-behavior: none; }
+  #pw { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 10; pointer-events: none; }
+  #pw span { background: rgba(16,20,38,.8); border: 2px solid #ffd34d; border-radius: 999px; padding: 6px 14px; font-weight: 900; font-size: 16px; box-shadow: 0 0 20px rgba(255,211,77,.45); }
+  #qprog { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10; width: min(60vw, 420px); pointer-events: none; text-align: center; font-weight: 800; font-size: 13px; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  #qprog div { height: 10px; border-radius: 999px; background: rgba(16,20,38,.65); border: 1px solid rgba(255,255,255,.25); overflow: hidden; margin-top: 4px; }
+  #qprog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffb020, #5dff8a); transition: width .5s; }
+  #flash { position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0; transition: opacity .35s; }
+</style>
+</head>
+<body>
+<div class="rg-loading">Loading Lane Legends…</div>
+<div id="flash"></div>
+<div id="pw"></div>
+<div id="qprog"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
