@@ -43,13 +43,13 @@
       <label for="text">Questions</label>
       <div class="help">One question per line. <b>Put the right answer first</b>, then 1 to 3 wrong answers, split with <code>|</code>. The games shuffle the order.<br>
         <code>Which word is a noun? | happiness | quickly | jump | blue</code><br>
-        Or paste a vocab list as <code>word | meaning</code> (or tab-separated, like a Quizlet export): the editor makes the wrong answers from the other meanings.</div>
+        Or paste a vocab list as <code>word | meaning</code> (or tab-separated, like a Quizlet export): the editor makes the wrong answers from the other meanings.<br>Load file takes a set .json, or a .txt / .csv / .tsv in the same format (a Google Sheets CSV download works).</div>
       <textarea id="text" spellcheck="false"></textarea>
       <div class="row">
         <button class="rg-btn" id="save">Save</button>
         <button class="rg-btn ghost" id="active">Make active</button>
         <button class="rg-btn ghost" id="export">Download file</button>
-        <label class="rg-btn ghost" style="margin:0">Load file<input type="file" id="import" accept=".json" hidden></label>
+        <label class="rg-btn ghost" style="margin:0">Load file<input type="file" id="import" accept=".json,.txt,.csv,.tsv,.md" hidden></label>
         <button class="rg-btn ghost" id="del">Delete</button>
         <span id="msg"></span>
       </div>
@@ -103,7 +103,14 @@ $('active').onclick = () => { localStorage.setItem('rg.active', cur); render(); 
 $('del').onclick = () => { if (!confirm(`Delete "${sets[cur].name}"? This cannot be undone.`)) return; delete sets[cur]; if (localStorage.getItem('rg.active') === cur) localStorage.removeItem('rg.active'); cur = Object.keys(sets)[0] ?? null; save(); render(); };
 $('export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(sets[cur], null, 1)], { type: 'application/json' })); a.download = sets[cur].name + '.json'; a.click(); };
 $('import').onchange = async e => {
-  try { const s = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(s.questions)) throw new Error('That file is not a question set.'); const k = 'set' + Date.now(); sets[k] = { name: s.name || 'Imported', questions: s.questions }; cur = k; save(); render(); msg('Loaded.'); }
+  const f = e.target.files[0], txt = await f.text();
+  if (!/^\s*[[{]/.test(txt)) { // .txt / .csv / .tsv notes: put them in the box as 'a | b | c' lines, then Save
+    const k = 'set' + Date.now(); sets[k] = { name: f.name.replace(/\.\w+$/, ''), questions: [] }; cur = k;
+    $('name').value = sets[k].name; $('text').value = txt.split(/\r?\n/).map(l => l.includes('|') || l.includes('\t') ? l : l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x => x.trim().replace(/^"|"$/g, '')).join(' | ')).join('\n');
+    try { sets[k].questions = parse($('text').value); save(); render(); msg(`Loaded ${sets[k].questions.length} questions from ${f.name}.`); } catch (err) { delete sets[k]; msg(err.message, true); }
+    return;
+  }
+  try { const s = JSON.parse(txt); if (!Array.isArray(s.questions)) throw new Error('That file is not a question set.'); const k = 'set' + Date.now(); sets[k] = { name: s.name || 'Imported', questions: s.questions }; cur = k; save(); render(); msg('Loaded.'); }
   catch (err) { msg(err.message, true); }
 };
 render();

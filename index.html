@@ -16,8 +16,9 @@
   .setbox { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .setbox select { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; max-width: 280px; }
   .setbox a { color: #ffd166; font-weight: 800; text-decoration: none; }
-  /* One screen, no scroll: 5 x 2 on a projector, 2 columns on phones (only phones may scroll). */
-  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(2, 1fr); gap: clamp(10px, 1.6vh, 18px); }
+  /* One screen, no scroll: 4 x 3 on a projector, 2 columns on phones (only phones may scroll). */
+  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: clamp(10px, 1.6vh, 18px); }
+  .card.wide { grid-column: span 2; }
   @media (max-width: 900px) { html, body { overflow: auto; } .wrap { height: auto; } .grid { grid-template-columns: repeat(2, 1fr); grid-template-rows: none; grid-auto-rows: 220px; } }
   .card { position: relative; display: block; border-radius: 24px; overflow: hidden; text-decoration: none; color: #fff; min-height: 0;
     background: var(--bg); box-shadow: 0 14px 40px rgba(0,0,0,.35); transition: transform .18s cubic-bezier(.2,1.4,.4,1), box-shadow .18s; isolation: isolate; }
@@ -39,11 +40,12 @@
     <div class="setbox">Questions: <select id="set"></select><a href="editor.html">Edit sets</a></div>
   </header>
   <div class="grid" id="grid"></div>
-  <footer>3D models: Kenney (CC0). Engine: three.js (MIT). Works best in Chrome, full screen.</footer>
+  <footer>3D models: Kenney (CC0) and LihFolk (Gem Party). Engine: three.js (MIT). Works best in Chrome, full screen.</footer>
 </div>
 <script type="module">
 import sample from './shared/sample-questions.js';
 const GAMES = [
+  ['party', 'Gem Party', 'Board Game · 2-4 players', 'Roll the dice, answer to power up, play 13 minigames, and grab the most gems. 6 boards. Upload your own review material.', '#ff4fd8,#5b2a86', 'wide'],
   ['kart', 'Turbo Track', 'Racing', 'Race 3 laps. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
   ['summit', 'Summit Scramble', 'Platformer', 'Jump your way up a floating mountain. Checkpoints ask, right answers give powers.', '#43cea2,#185a9d'],
   ['defense', 'Crystal Keep', 'Tower Defense', 'Answer for gold, build towers, stop the UFO waves.', '#8e2de2,#4a00e0'],
@@ -56,9 +58,9 @@ const GAMES = [
   ['sky', 'Sky Rings', 'Flight', 'Fly over the islands through the ring with the right answer.', '#56ccf2,#2f80ed'],
 ];
 const grid = document.getElementById('grid');
-for (const [slug, name, tag, desc, grad] of GAMES) {
+for (const [slug, name, tag, desc, grad, size] of GAMES) {
   const a = document.createElement('a');
-  a.className = 'card'; a.href = `games/${slug}/index.html`;
+  a.className = 'card' + (size ? ' ' + size : ''); a.href = `games/${slug}/index.html`;
   a.style.setProperty('--bg', `linear-gradient(135deg, ${grad})`);
   a.innerHTML = `<img src="assets/thumbs/${slug}.jpg" alt="" onerror="this.remove()"><div class="shade"></div><div class="tag">${tag}</div><div class="txt"><h2>${name}</h2><p>${desc}</p></div>`;
   grid.append(a);
