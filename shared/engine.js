@@ -13,7 +13,25 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 export { THREE };
 
 const QS = new URLSearchParams(location.search);
-const LOW = QS.has('low') || /Mobi|Android|CrOS/i.test(navigator.userAgent);
+
+// Quality ladder, cheapest first. Each game starts at the saved level (level 0 on first visit) and the governor in
+// createWorld() climbs while the machine is under 75% busy and steps down above 90%, saving where it settles.
+// ?q=0..6 pins a level (no governor); ?q=reset starts over from 0; ?low = ?q=0.
+const LADDER = [
+  { scale: 0.5 },                                            // 0 half resolution, no shadows, no post
+  { scale: 0.75 },                                           // 1
+  { scale: 1 },                                              // 2
+  { scale: 1, shadows: 1024 },                               // 3 sun shadows
+  { scale: 1, shadows: 1024, post: 2 },                      // 4 bloom + colour grade, 2x MSAA
+  { scale: 1.5, shadows: 2048, post: 4 },                    // 5 sharper on hi-dpi screens, finer shadows
+  { scale: 2, shadows: 2048, post: 4, ao: true },            // 6 ambient occlusion
+];
+const QKEY = 'rg-level', TOP = LADDER.length - 1;
+const qArg = QS.has('low') ? '0' : QS.get('q');
+if (qArg === 'reset') localStorage.removeItem(QKEY);
+const PINNED = /^\d$/.test(qArg ?? '') ? Math.min(+qArg, TOP) : null;
+const START = PINNED ?? Math.min(+localStorage.getItem(QKEY) || 0, TOP);
+const LOW = START < 3; // games read world.low once at setup to size scenery/particles
 
 // Per-game look: colour grade + sky detail, picked from the games/<slug>/ folder so each game has its own mood.
 // sat/contrast: 1 = unchanged. lift tints shadows, gain tints highlights (rgb multipliers). vig = vignette strength. clouds = sky cloud amount.
@@ -57,13 +75,11 @@ export function createWorld(opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.id = 'game-canvas';
   document.body.prepend(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1 : 2));
+  // antialias can only be chosen at creation: on once a saved level reaches 3 (levels 4+ use MSAA in the composer instead).
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: START >= 3, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = opts.exposure ?? 0.95;
-  renderer.shadowMap.enabled = opts.shadows !== false;
-  renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -77,10 +93,8 @@ export function createWorld(opts = {}) {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.0);
   sun.position.set(30, 50, 20);
-  sun.castShadow = renderer.shadowMap.enabled;
   const s = opts.shadowSize ?? 40;
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 200 });
-  sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
@@ -93,13 +107,12 @@ export function createWorld(opts = {}) {
     scene.fog = new THREE.Fog(fc, near, far);
   }
 
-  let composer = null;
-  if (opts.bloom !== false && !LOW) {
+  function buildComposer(samples, withAO) {
     // MSAA on the composer target: without it the post chain drops the renderer's antialiasing and edges look jagged.
-    const rt = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 });
-    composer = new EffectComposer(renderer, rt);
+    const rt = new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples });
+    const composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
-    if (opts.ao !== false && !QS.has('noao')) {
+    if (withAO && opts.ao !== false && !QS.has('noao')) {
       // Soft contact shadows where models meet the ground and each other; makes the flat Kenney models read as solid.
       const ao = new GTAOPass(scene, camera, innerWidth, innerHeight, undefined, { radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12 });
       ao.blendIntensity = opts.aoStrength ?? 0.8;
@@ -113,7 +126,28 @@ export function createWorld(opts = {}) {
     u.sat.value = look.sat; u.contrast.value = look.contrast; u.lift.value.set(...look.lift); u.gain.value.set(...look.gain); u.vig.value = look.vig; u.aspect.value = innerWidth / innerHeight;
     composer.addPass(grade);
     composer.grade = grade;
+    return composer;
   }
+
+  /** Switch to ladder level n live: resolution, shadows, post chain. */
+  function setLevel(n) {
+    const L = LADDER[n], prev = LADDER[world?.level ?? -1] ?? {};
+    renderer.setPixelRatio(Math.min(L.scale, Math.max(devicePixelRatio, 1)));
+    renderer.setSize(innerWidth, innerHeight);
+    const shadows = !!L.shadows && opts.shadows !== false;
+    if (shadows !== renderer.shadowMap.enabled) {
+      renderer.shadowMap.enabled = sun.castShadow = shadows;
+      renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone in this three.js
+      scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+    }
+    if (shadows && sun.shadow.mapSize.x !== L.shadows) { sun.shadow.mapSize.setScalar(L.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    const post = opts.bloom !== false && L.post;
+    if (!post) { composer?.dispose(); composer = null; }
+    else if (!composer || L.post !== prev.post || L.ao !== prev.ao || L.scale !== prev.scale) { composer?.dispose(); composer = buildComposer(L.post, L.ao); }
+    if (world) { world.level = n; world.composer = composer; }
+  }
+  let composer = null, world = null;
+  setLevel(START);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -123,23 +157,62 @@ export function createWorld(opts = {}) {
     if (composer?.grade) composer.grade.uniforms.aspect.value = innerWidth / innerHeight;
   });
 
+  // Governor: aim for 75-90% of the 60 fps frame budget. Load = GPU time per frame when the browser exposes a GPU
+  // timer, else CPU time; a dropped-frame rate counts as over 100%. Each change waits 1 s (shader compile) then measures 1.5 s.
+  // A level that overloaded becomes the ceiling for this game so it never bounces.
+  const BUDGET = 1000 / 60, gl = renderer.getContext(), timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  let ceiling = TOP, gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }, query = null;
+  function governor(rawSec, cpuMs) {
+    if (PINNED !== null || document.hidden) return;
+    if (rawSec > 0.5) { gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }; return; } // tab switch or alert, not slowness
+    gov.t += rawSec; if (gov.t < 0) { gov.gpu = gov.gpuN = 0; return; }
+    gov.frames++; gov.work += cpuMs;
+    if (gov.t < 1.5) return;
+    const frameMs = gov.t * 1000 / gov.frames;
+    const workMs = Math.max(gov.work / gov.frames, gov.gpuN ? gov.gpu / gov.gpuN : 0);
+    const load = (frameMs > BUDGET * 1.15 ? frameMs : workMs) / BUDGET;
+    gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 };
+    let n = world.level;
+    if (load > 0.9 && n > 0) { ceiling = n - 1; n--; }
+    else if (load < 0.75 && n < ceiling) n++;
+    world.load = load;
+    if (n === world.level) return;
+    setLevel(n);
+    localStorage.setItem(QKEY, n);
+    console.info(`[review-games] load ${(load * 100).toFixed(0)}% -> level ${n}`);
+  }
+  function gpuBegin() {
+    if (!timer || query) return false;
+    query = gl.createQuery(); gl.beginQuery(timer.TIME_ELAPSED_EXT, query); return true;
+  }
+  function gpuPoll() {
+    if (!query || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
+    if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) { gov.gpu += gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6; gov.gpuN++; }
+    gl.deleteQuery(query); query = null;
+  }
+
   const updates = new Set();
   let last = performance.now();
-  const world = {
-    renderer, scene, camera, sun, hemi, sky, composer, low: LOW, paused: false, time: 0,
+  world = {
+    renderer, scene, camera, sun, hemi, sky, composer, low: LOW, level: START, load: 0, paused: false, time: 0,
     onUpdate(fn) { updates.add(fn); return () => updates.delete(fn); },
     /** Keep the shadow box centred on a moving target (player). */
     followShadow(v) { sun.position.set(v.x + 30, v.y + 50, v.z + 20); sun.target.position.copy(v); },
     setSky(top, bottom) { sky.material.uniforms.top.value.set(top); sky.material.uniforms.bottom.value.set(bottom); if (scene.fog) scene.fog.color.set(bottom); },
     start() {
       renderer.setAnimationLoop(() => {
-        const now = performance.now(), dt = Math.min((now - last) / 1000, 0.05); last = now;
+        const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(raw, 0.05); last = now;
+        const cpu0 = performance.now();
         if (!world.paused) { world.time += dt; for (const fn of updates) fn(dt, world.time); }
         sky.position.copy(camera.position);
         sky.material.uniforms.sunDir.value.copy(sun.position).sub(sun.target.position).normalize();
         sky.material.uniforms.sunCol.value.copy(sun.color);
         sky.material.uniforms.time.value = world.time;
+        gpuPoll();
+        const timing = gpuBegin();
         composer ? composer.render() : renderer.render(scene, camera);
+        if (timing) gl.endQuery(timer.TIME_ELAPSED_EXT);
+        governor(raw, performance.now() - cpu0);
       });
     },
   };
