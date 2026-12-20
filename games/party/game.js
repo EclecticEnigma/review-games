@@ -4,7 +4,7 @@ import { THREE, createWorld, model, fit, animate, createParticles, textTexture, 
 import { createQuiz, loadSet, toast, countdown, wait, esc } from '../../shared/quiz.js';
 import { sfx, music, setMuted, isMuted, unlockAudio } from '../../shared/audio.js';
 import sample from '../../shared/sample-questions.js';
-import { BOARDS, TILES, LF, buildBoard, stepsTo, recolor } from './boards.js';
+import { BOARDS, TILES, LF, TILE_TOP, buildBoard, dressArena, walkTexture, stepsTo, recolor } from './boards.js';
 import { MINIGAMES } from './minigames.js';
 
 // ---------- constants ----------
@@ -21,10 +21,10 @@ const ITEMS = {
   swap:   { name: 'Swap Portal', chip: 'SWAP', price: 10, desc: 'Trade places with another player.' },
   magnet: { name: 'Coin Magnet', chip: 'STEAL', price: 12, desc: 'Pull up to 10 coins from another player.' },
   warp:   { name: 'Gem Warp', chip: 'WARP', price: 20, desc: 'Teleport to the tile just before the gem, then roll.' },
+  trap:   { name: 'Coin Trap', chip: 'TRAP', price: 8, desc: 'Set a trap on your space. Anyone else who stops there pays you 10 coins.' },
 };
 const GEM_PRICE = 20, CPU_ACC = [0.6, 0.75, 0.9], CPU_NAMES = ['Easy', 'Normal', 'Hard'];
 const QS = new URLSearchParams(location.search);
-const TILE_ROT = +(QS.get('tr') ?? Math.PI / 2); // label rotation so text reads upright
 
 // ---------- world ----------
 const world = createWorld({ fov: 50, shadowSize: 70, far: 3000, bloom: { strength: 0.4, threshold: 1 } });
@@ -45,7 +45,7 @@ const setCam = (pos, look, snap) => { cam.pos.copy(pos); cam.look.copy(look); if
 
 // ---------- state ----------
 const SAVE_KEY = 'party.save', SETUP_KEY = 'party.setup';
-const S = { cfg: null, board: null, B: null, players: [], round: 1, turn: 0, gemNode: -1, missed: new Map(), speed: 1, mapView: false, busy: false, lastGames: [] };
+const S = { cfg: null, board: null, B: null, players: [], round: 1, turn: 0, gemNode: -1, missed: new Map(), speed: 1, mapView: false, busy: false, lastGames: [], order: [], bank: 0, traps: {} };
 let quiz = null;
 const W = ms => wait(ms * S.speed);
 function tween(dur, fn) { return new Promise(res => { let t = 0; const off = world.onUpdate(dt => { t = Math.min(dur, t + dt); fn(t / dur); if (t >= dur) { off(); res(); } }); }); }
@@ -102,7 +102,7 @@ function addCoins(p, n, quiet) {
   const before = p.coins; p.coins = Math.max(0, Math.min(999, p.coins + n)); const real = p.coins - before;
   p.stats.maxCoins = Math.max(p.stats.maxCoins, p.coins);
   if (!quiet && p.g) { floatText(p, (real >= 0 ? '+' : '') + real, real >= 0 ? '#ffd34d' : '#ff8080'); if (real > 0) { sfx('coin'); fx.burst(p.g.position.clone().setY(2), { color: 0xffd34d, count: 14 }); } else if (real < 0) sfx('hit'); }
-  renderHud(S.players[S.turn]); return real;
+  renderHud(S.players[S.order[S.turn] ?? S.turn]); return real;
 }
 
 // ---------- action bar (buttons for the current human) ----------
@@ -119,7 +119,7 @@ function choose(options, { title = '', keys = true } = {}) {
     });
     const onKey = e => { if (e.target.matches?.('input, textarea')) return; const n = parseInt(e.key); if (n >= 1 && n <= options.length && !options[n - 1].disabled) finish(options[n - 1].value); if ((e.code === 'Space' || e.code === 'Enter') && !options[0].disabled) { e.preventDefault(); finish(options[0].value); } };
     addEventListener('keydown', onKey);
-    clearPresses(); const cur = S.players[S.turn];
+    clearPresses(); const cur = S.players[S.order[S.turn] ?? S.turn];
     const poll = setInterval(() => { if (cur && cur.cpu == null && pressed(cur.i) && !options[0].disabled) finish(options[0].value); }, 50);
   });
 }
@@ -167,16 +167,15 @@ function cpuQuick(p) { const qq = quiz.next(), ok = Math.random() < CPU_ACC[p.cp
 const slots = [[0, 0], [-0.75, -0.75], [0.75, 0.75], [-0.75, 0.75], [0.75, -0.75]];
 function restPos(p) {
   const here = S.players.filter(o => o.node === p.node), k = here.length > 1 ? here.indexOf(p) + 1 : 0;
-  return S.B.nodes[p.node].pos.clone().add(new THREE.Vector3(slots[k][0], 0.55, slots[k][1]));
+  return S.B.nodes[p.node].pos.clone().add(new THREE.Vector3(slots[k][0], TILE_TOP, slots[k][1]));
 }
 function arrange(nodeId) { for (const o of S.players) if (o.node === nodeId) o.g.position.copy(restPos(o)); }
 async function hop(p, toId) {
   const from = p.g.position.clone(), oldNode = p.node; p.node = toId;
-  const to = S.B.nodes[toId].pos.clone().setY(0.55);
+  const to = S.B.nodes[toId].pos.clone().setY(TILE_TOP);
   p.g.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
-  sfx('jump');
-  await tween(0.26 * S.speed, k => { p.g.position.lerpVectors(from, to, k); p.g.position.y = 0.55 + Math.sin(k * Math.PI) * 1.1; });
-  sfx('land'); fx.burst(to.clone().setY(0.7), { color: 0xffffff, count: 6, speed: 2, size: 0.2, life: 0.4 });
+  await tween(0.32 * S.speed, k => { p.g.position.lerpVectors(from, to, k); p.g.position.y = TILE_TOP + Math.abs(Math.sin(k * Math.PI * 2)) * 0.16; });
+  sfx('tick'); fx.burst(to.clone().setY(TILE_TOP + 0.1), { color: 0xffffff, count: 4, speed: 1.5, size: 0.15, life: 0.3 });
   arrange(oldNode);
 }
 async function teleport(p, toId, style = 'arc') {
@@ -190,7 +189,7 @@ async function teleport(p, toId, style = 'arc') {
 function focus(p, dist = 20) { focusPos(p.g.position, dist); }
 function focusPos(v, dist = 20) { setCam(v.clone().add(new THREE.Vector3(0, dist, dist * 1.05)), v.clone().setY(0.8)); }
 function overview() { const c = S.B.centre, s = Math.max(S.B.size.x, S.B.size.z); setCam(c.clone().add(new THREE.Vector3(0, s * 0.95, s * 0.6)), c); }
-function toggleMap() { S.mapView = !S.mapView; $('mapbtn').classList.toggle('on', S.mapView); if (S.mapView) overview(); else focus(S.players[S.turn]); }
+function toggleMap() { S.mapView = !S.mapView; $('mapbtn').classList.toggle('on', S.mapView); if (S.mapView) overview(); else focus(S.players[S.order[S.turn] ?? S.turn]); }
 
 // gem on the board
 let gemObj = null, gemBeam = null;
@@ -219,28 +218,67 @@ function newGemSpot() {
 
 // ---------- dice ----------
 function diceTexture(n, color) { return textTexture(String(n), { w: 256, h: 256, bg: color, color: '#fff', font: 'bold 170px system-ui', radius: 40, border: 'rgba(255,255,255,.9)' }); }
-async function rollDice(p, count, max) {
-  const dice = [];
+function blockMat(color) { return new THREE.MeshStandardMaterial({ map: diceTexture('?', color), roughness: 0.3, metalness: 0.1 }); }
+/** Jump straight up so the head bumps a block floating at blockY. Resolves when back on the ground. */
+async function jumpHit(p, blockY) {
+  const y0 = p.g.position.y, top = blockY - 2.9;
+  play(p.g, 'jump'); sfx('jump');
+  await tween(0.17, k => { p.g.position.y = y0 + (top - y0) * Math.sin(k * Math.PI / 2); });
+  setTimeout(() => tween(0.26, k => { p.g.position.y = top + (y0 - top) * k * k; }).then(() => { play(p.g, 'idle'); sfx('land'); }), 0);
+}
+/** Dice blocks float over the player's head; the player jumps and hits each one. values: optional shared pool (turn order). */
+async function rollDice(p, count, max, { values = null, color = null } = {}) {
+  const col = color ?? (max === 10 ? '#7b2ff7' : '#3a86ff'), dice = [], by = p.g.position.y + 4.3, home = p.g.position.clone();
   for (let k = 0; k < count; k++) {
-    const mat = new THREE.MeshStandardMaterial({ map: diceTexture('?', max === 10 ? '#7b2ff7' : '#3a86ff'), roughness: 0.35 });
-    const d = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), mat); d.castShadow = true;
-    d.position.copy(p.g.position).add(new THREE.Vector3((k - (count - 1) / 2) * 2.1, 3.9, 0)); scene.add(d); dice.push({ d, mat, n: 1, done: false });
+    const mat = blockMat(col), d = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), mat); d.castShadow = true;
+    d.position.copy(home).add(new THREE.Vector3((k - (count - 1) / 2) * 1.9, 0, 0)); d.position.y = by; scene.add(d);
+    dice.push({ d, mat, n: 1, done: false });
   }
+  const roll = () => values ? pick(values) : 1 + Math.floor(Math.random() * max);
+  const spin = world.onUpdate((dt, t) => { dice.forEach((x, k) => { if (x.done) return; x.d.rotation.x += dt * 4; x.d.rotation.y += dt * 6; x.d.position.y = by + Math.sin(t * 5 + k) * 0.18; }); });
+  const cycle = setInterval(() => dice.forEach(x => { if (!x.done) { x.n = roll(); x.mat.map.dispose(); x.mat.map = diceTexture(x.n, col); } }), 70);
   const total = [];
-  const spin = world.onUpdate((dt, t) => { dice.forEach((x, k) => { if (x.done) return; x.d.rotation.x += dt * 5; x.d.rotation.y += dt * 7; x.d.position.y = p.g.position.y + 3.9 + Math.sin(t * 6 + k) * 0.15; }); });
-  const cycle = setInterval(() => dice.forEach(x => { if (!x.done) { x.n = 1 + Math.floor(Math.random() * max); x.mat.map.dispose(); x.mat.map = diceTexture(x.n, max === 10 ? '#7b2ff7' : '#3a86ff'); } }), 70);
   for (const x of dice) {
+    if (count > 1) { p.g.position.x = x.d.position.x; p.g.position.z = x.d.position.z; }
     if (p.cpu != null) await W(700 + Math.random() * 500);
-    else await choose([{ label: 'Hit the dice!', value: 1, cls: 'big', hint: `Space, click, or key ${KEYS[p.i][1]}` }]);
-    x.done = true; total.push(x.n); x.d.rotation.set(0, 0, 0); x.d.lookAt(camera.position);
-    sfx('hit'); fx.burst(x.d.position, { color: max === 10 ? 0xb388ff : 0x7fb0ff, count: 26 }); playOnce(p.g, 'jump', 'idle', 700);
-    await tween(0.2, k => x.d.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.4));
+    else await choose([{ label: 'Jump!', value: 1, cls: 'big', hint: `Hit the block: Space, click, or key ${KEYS[p.i][1]}` }]);
+    await jumpHit(p, by);
+    if (values) { if (!values.includes(x.n)) x.n = values[0]; values.splice(values.indexOf(x.n), 1); }
+    x.done = true; total.push(x.n); x.mat.map.dispose(); x.mat.map = diceTexture(x.n, col);
+    x.d.rotation.set(0, 0, 0); x.d.lookAt(camera.position.x, x.d.position.y, camera.position.z);
+    sfx('hit'); shake(0.15); fx.burst(x.d.position, { color: new THREE.Color(col).getHex(), count: 30, speed: 6 });
+    tween(0.25, k => { x.d.position.y = by + Math.sin(k * Math.PI) * 0.9; x.d.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.35); });
+    await wait(480);
   }
-  clearInterval(cycle); spin();
+  clearInterval(cycle); spin(); p.g.position.x = home.x; p.g.position.z = home.z;
   const sum = total.reduce((a, b) => a + b, 0);
-  await W(400);
+  await W(500);
+  const mid = home.clone().setY(by);
+  await tween(0.3, k => dice.forEach(x => { x.d.position.lerp(mid, k); x.d.scale.setScalar(1 - k * 0.8); }));
   dice.forEach(x => { x.d.removeFromParent(); x.mat.map.dispose(); });
   return sum;
+}
+/** Who goes first: everyone hits a block; numbers 1-10, no repeats. */
+async function decideOrder() {
+  overview(); banner('Hit the block to decide who goes first!', '#fff', 2000); await W(1900);
+  const pool = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], got = [];
+  for (const p of S.players) { focus(p, 14); await W(600); got[p.i] = await rollDice(p, 1, 10, { values: pool, color: '#ff9f1c' }); banner(`${esc(p.name)} rolled ${got[p.i]}`, p.color, 900); await W(700); }
+  S.order = S.players.map(p => p.i).sort((a, b) => got[b] - got[a]);
+  overview(); banner(S.order.map((i, k) => `${k + 1}. <span style="color:${S.players[i].color}">${esc(S.players[i].name)}</span>`).join(' &nbsp; '), '#fff', 2800); await W(2800);
+}
+
+// coins burst out of the space into the player (gain) or fly off the player (loss)
+let coinProto = null;
+async function coinPop(p, n) {
+  if (!n) return;
+  if (!coinProto) coinProto = recolor(fit(await model(LF, 'Coin_01'), 0.8, 'max'), 0xffc93c);
+  const k = Math.min(Math.abs(n), 10), gain = n > 0, base = p.g.position.clone();
+  for (let i = 0; i < k; i++) setTimeout(() => {
+    const c = coinProto.clone(); scene.add(c); const a = rand(0, 6.28), out = new THREE.Vector3(Math.cos(a) * 1.4, 0, Math.sin(a) * 1.4);
+    const from = gain ? base.clone().add(out).setY(TILE_TOP + 0.2) : base.clone().setY(base.y + 1.8);
+    const to = gain ? base.clone().setY(base.y + 1.6) : base.clone().add(out.multiplyScalar(1.8)).setY(TILE_TOP);
+    tween(0.45, t => { c.position.lerpVectors(from, to, t); c.position.y += Math.sin(t * Math.PI) * 2.2; c.rotation.y += 0.3; }).then(() => { c.removeFromParent(); if (gain) sfx('coin'); });
+  }, i * 70);
 }
 
 // counter above head while moving
@@ -276,6 +314,8 @@ async function move(p, steps, { forced = false } = {}) {
     await hop(p, nx); focus(p);
     if (nx === S.gemNode) { setCounter(p, 0); play(p.g, 'idle'); await gemOffer(p); play(p.g, 'walk'); }
     else if (S.B.nodes[nx].type === 'shop' && s > 1 && !forced) { setCounter(p, 0); play(p.g, 'idle'); await shop(p); play(p.g, 'walk'); }
+    else if (S.B.nodes[nx].type === 'bank' && s > 1) await bankPass(p);
+    else if (S.B.nodes[nx].type === 'thief' && s > 1 && !forced) await thief(p, false);
   }
   setCounter(p, 0); play(p.g, 'idle'); arrange(p.node);
 }
@@ -309,8 +349,8 @@ async function shop(p) {
 }
 
 // ---------- picking another player ----------
-async function pickTarget(p, title, scoreFn) {
-  const others = S.players.filter(o => o !== p);
+async function pickTarget(p, title, scoreFn, ok = () => true) {
+  const others = S.players.filter(o => o !== p && ok(o));
   if (p.cpu != null) { await W(500); return others.sort((a, b) => scoreFn(b) - scoreFn(a))[0]; }
   return choose(others.map(o => ({ label: esc(o.name), value: o, hint: `${o.gems} gems · ${o.coins} coins`, cls: 'pc' + o.i })), { title });
 }
@@ -335,6 +375,7 @@ async function useItem(p, k) {
     const o = await pickTarget(p, 'Pull coins from…', o => o.coins);
     const n = Math.min(10, o.coins); addCoins(o, -n); addCoins(p, n); banner(`Took ${n} coins from ${esc(o.name)}!`, '#ffd34d', 1200); await W(1100);
   }
+  if (k === 'trap') { setTrap(p.node, p.i); sfx('hit'); banner('Trap set on this space!', p.color, 1100); await W(1000); }
   if (k === 'warp') {
     const before = S.B.nodes.filter(n => n.next.includes(S.gemNode)); if (before.length) await teleport(p, pick(before).id, 'beam');
   }
@@ -345,6 +386,7 @@ function cpuItem(p) {
   if (p.items.includes('warp') && p.coins >= GEM_PRICE) return 'warp';
   if (p.items.includes('pick') && d <= 10 && p.coins >= GEM_PRICE) return 'pick';
   if (p.items.includes('magnet') && S.players.some(o => o !== p && o.coins >= 10)) return 'magnet';
+  if (p.items.includes('trap') && S.traps[p.node] == null && S.B.nodes[p.node].type !== 'start') return 'trap';
   if (p.items.includes('triple') && d > 6) return 'triple';
   if (p.items.includes('double') && d > 5) return 'double';
   if (p.items.includes('swap') && S.players.some(o => o !== p && stepsTo(S.B.nodes, o.node, S.gemNode) < d - 6)) return 'swap';
@@ -357,11 +399,16 @@ const frenzy = () => S.cfg.rounds >= 5 && S.round > S.cfg.rounds - frenzyLen();
 async function land(p) {
   const node = S.B.nodes[p.node], type = node.type;
   p.lastTeam = TILES[type].team ?? (Math.random() < 0.5 ? 'blue' : 'red');
+  const trap = S.traps[p.node];
+  if (trap != null && trap !== p.i) {
+    const o = S.players[trap], n = Math.min(10, p.coins); clearTrap(p.node); sfx('boom'); shake(0.3);
+    banner(`${esc(o.name)}'s trap! Pay ${n} coins`, o.color, 1600); coinPop(p, -n); addCoins(p, -n); addCoins(o, n); playOnce(p.g, 'emote-no'); await W(1500);
+  }
   if (p.node === S.gemNode) return;
   const m = frenzy() ? 2 : 1;
-  const tile = S.B.tiles[p.node]; tween(0.4, k => { tile.position.y = 0.32 + Math.sin(k * Math.PI) * 0.35; });
-  if (type === 'blue' || type === 'start') { addCoins(p, 3 * m); playOnce(p.g, 'emote-yes'); await W(900); }
-  else if (type === 'red') { addCoins(p, -3 * m); playOnce(p.g, 'emote-no'); await W(900); }
+  const tile = S.B.tiles[p.node]; tween(0.4, k => { tile.position.y = TILE_TOP - 0.08 + Math.sin(k * Math.PI) * 0.35; });
+  if (type === 'blue' || type === 'start') { coinPop(p, 3 * m); addCoins(p, 3 * m); playOnce(p.g, 'emote-yes'); await W(1000); }
+  else if (type === 'red') { coinPop(p, -Math.min(p.coins, 3 * m)); addCoins(p, -3 * m); playOnce(p.g, 'emote-no'); await W(1000); }
   else if (type === 'quiz') {
     banner('Quiz tile!', '#2ec4b6', 900); await W(700);
     const ok = await askCard(p, { title: 'Quiz tile', reward: `Right answer: +${5 * m} coins` });
@@ -370,7 +417,7 @@ async function land(p) {
   }
   else if (type === 'item') {
     if (p.items.length >= 3) { banner('Bag full! +3 coins', '#ffd166'); addCoins(p, 3); }
-    else { const k = pick(['double', 'double', 'triple', 'pick', 'swap', 'magnet', 'warp']); p.items.push(k); sfx('power'); banner(`Free item: ${ITEMS[k].name}!`, '#ffd166'); playOnce(p.g, 'pick-up'); renderHud(p); }
+    else { const k = pick(['double', 'double', 'triple', 'pick', 'swap', 'magnet', 'warp', 'trap']); p.items.push(k); sfx('power'); banner(`Free item: ${ITEMS[k].name}!`, '#ffd166'); playOnce(p.g, 'pick-up'); renderHud(p); }
     await W(1300);
   }
   else if (type === 'lucky') await lucky(p);
@@ -379,7 +426,77 @@ async function land(p) {
   else if (type === 'boss') await grumble(p);
   else if (type === 'event') await boardEvent(p);
   else if (type === 'shop') await shop(p);
-  if (['lucky', 'chance', 'duel', 'boss', 'event'].includes(type)) p.stats.events++;
+  else if (type === 'bank') await bankLand(p);
+  else if (type === 'thief') await thief(p, true);
+  else if (type === 'battle') await battle(p);
+  if (['lucky', 'chance', 'duel', 'boss', 'event', 'battle'].includes(type)) p.stats.events++;
+  if (['blue', 'red', 'quiz'].includes(type) && Math.random() < 0.06) await hiddenBlock(p);
+}
+async function bankPass(p) {
+  const n = Math.min(5, p.coins); if (!n) return;
+  setCounter(p, 0); play(p.g, 'idle');
+  coinPop(p, -n); addCoins(p, -n); S.bank += n; banner(`Bank fee: ${n} coins. The bank holds ${S.bank}!`, '#4cc9f0', 1100); await W(1000); play(p.g, 'walk');
+}
+async function bankLand(p) {
+  if (!S.bank) { banner('The bank is empty!', '#4cc9f0', 1000); await W(1000); return; }
+  const n = S.bank; S.bank = 0; sfx('win'); banner(`JACKPOT! The bank pays out ${n} coins!`, '#4cc9f0', 1800);
+  coinPop(p, n); addCoins(p, n); playOnce(p.g, 'emote-yes'); await W(1700);
+}
+async function thief(p, landed) {
+  setCounter(p, 0); play(p.g, 'idle');
+  const rich = S.players.some(o => o !== p && o.coins > 0), gemmy = S.players.some(o => o !== p && o.gems > 0);
+  const opts = [];
+  if (p.coins >= 40 && gemmy) opts.push({ label: 'Steal a gem', value: 'gem', cls: 'pink', hint: '40 coins' });
+  if (p.coins >= 5 && rich) opts.push({ label: 'Steal coins', value: 'coins', hint: '5 coins: grab 5 to 15 from someone' });
+  if (!opts.length) { if (landed) { banner('The thief shrugs: come back with coins.', '#b69cff', 1200); await W(1100); } if (!landed) play(p.g, 'walk'); return; }
+  opts.push({ label: 'No thanks', value: null });
+  let v;
+  if (p.cpu != null) { await W(600); v = opts.some(o => o.value === 'gem') && Math.random() < 0.8 ? 'gem' : opts.some(o => o.value === 'coins') && p.coins >= 15 && Math.random() < 0.5 ? 'coins' : null; }
+  else v = await choose(opts, { title: 'The Thief: "Psst. Want me to swipe something?"' });
+  if (v === 'coins') { const o = await pickTarget(p, 'Steal coins from…', o => o.coins, o => o.coins > 0); addCoins(p, -5, true); const n = Math.min(o.coins, 5 + Math.floor(Math.random() * 11)); addCoins(o, -n); addCoins(p, n); sfx('whoosh'); banner(`The thief swiped ${n} coins from ${esc(o.name)}!`, '#b69cff', 1600); renderHud(p); await W(1500); }
+  if (v === 'gem') { const o = await pickTarget(p, 'Steal a gem from…', o => o.gems, o => o.gems > 0); addCoins(p, -40, true); o.gems--; p.gems++; sfx('win'); shake(0.3); banner(`The thief stole a GEM from ${esc(o.name)}!`, '#ff7be6', 1800); renderHud(p); await W(1700); }
+  if (!landed) play(p.g, 'walk');
+}
+async function battle(p) {
+  const stake = pick([5, 10, 10, 15, 20]);
+  banner(`BATTLE! Everyone pays up to ${stake} coins`, '#ff2e63', 1800); sfx('boom'); shake(0.4); await W(1700);
+  let pot = 0; for (const o of S.players) { const n = Math.min(stake, o.coins); if (n) { coinPop(o, -n); addCoins(o, -n, true); pot += n; } } renderHud(p);
+  if (!pot) { banner('Nobody has coins. Battle off!', '#ff2e63', 1200); await W(1100); return; }
+  banner(`The pot: ${pot} coins! Winner takes 70%, second 30%`, '#ffd34d', 1800); await W(1700);
+  await runMinigame({ pot }); focus(p);
+}
+async function hiddenBlock(p) {
+  const by = p.g.position.y + 4.3, mat = blockMat('#ffb703'), d = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), mat);
+  d.position.copy(p.g.position).setY(by); d.scale.setScalar(0.01); scene.add(d);
+  sfx('power'); banner('A hidden block!', '#ffd34d', 1100); await tween(0.4, k => { d.scale.setScalar(k); d.rotation.y = k * 6.28; }); await W(400);
+  if (p.cpu == null) await choose([{ label: 'Jump!', value: 1, cls: 'big' }]); else await W(500);
+  await jumpHit(p, by); sfx('hit'); shake(0.2); fx.burst(d.position, { color: 0xffd34d, count: 40, speed: 7 }); d.removeFromParent(); mat.map.dispose();
+  const r = Math.random();
+  if (r < 0.08) { p.gems++; sfx('win'); shake(0.4); fx.burst(p.g.position.clone().setY(3), { color: 0xff4fd8, count: 80, speed: 9 }); banner('A GEM was hiding inside!', '#ff7be6', 2000); }
+  else if (r < 0.3 && p.items.length < 3) { const k = pick(Object.keys(ITEMS)); p.items.push(k); banner(`Found a ${ITEMS[k].name}!`, '#ffd166', 1400); }
+  else { const n = 10 + Math.floor(Math.random() * 11); coinPop(p, n); addCoins(p, n); banner(`${n} coins inside!`, '#ffd34d', 1400); }
+  renderHud(p); playOnce(p.g, 'emote-yes'); await W(1600);
+}
+const trapMarks = {};
+function setTrap(node, owner) {
+  S.traps[node] = owner; trapMarks[node]?.removeFromParent();
+  const g = new THREE.Group(), col = S.players[owner].color;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.1, 8, 40), new THREE.MeshBasicMaterial({ color: col, toneMapped: false })); ring.rotation.x = Math.PI / 2; g.add(ring);
+  const spikeMat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.5, roughness: 0.3 });
+  for (let k = 0; k < 8; k++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.5, 6), spikeMat); const a = k / 8 * 6.28; sp.position.set(Math.cos(a) * 1.3, 0.25, Math.sin(a) * 1.3); g.add(sp); }
+  g.position.copy(S.B.nodes[node].pos).setY(TILE_TOP + 0.02); S.B.group.add(g); trapMarks[node] = g;
+}
+function clearTrap(node) { delete S.traps[node]; trapMarks[node]?.removeFromParent(); delete trapMarks[node]; }
+async function placeHelpers() {
+  // the thief and the bank chest stand beside their spaces, on the far side so they never block the view
+  for (const nd of S.B.nodes) {
+    if (nd.type !== 'thief' && nd.type !== 'bank') continue;
+    const nx = S.B.nodes[nd.next[0]].pos, d = nx.clone().sub(nd.pos).normalize(); let n = new THREE.Vector3(-d.z, 0, d.x); if (n.z > 0) n.negate();
+    const at = nd.pos.clone().addScaledVector(n, 2.9);
+    const o = nd.type === 'thief' ? await makeFigure('character-raider', '#6c3fb5', 2) : fit(await model(LF, 'Chest_01'), 1.7, 'max');
+    o.position.set(at.x, S.B.height(at.x, at.z), at.z); o.rotation.y = Math.atan2(nd.pos.x - at.x, nd.pos.z - at.z); S.B.group.add(o);
+    if (nd.type === 'thief') play(o, 'idle');
+  }
 }
 async function lucky(p) {
   banner('Lucky tile!', '#5dff8a', 1000); await W(800);
@@ -467,7 +584,7 @@ function showLegend() {
   return new Promise(res => {
     const ov = el('div', 'rg-overlay'), c = el('div', 'rg-introcard rg-pop pg-legend');
     c.innerHTML = `<div class="rg-gametitle">Tiles</div><div class="rg-tagline">Get to the <b style="color:#ff7be6">gem</b> and buy it for ${GEM_PRICE} coins. Most gems wins.</div>
-      <div class="pg-leg">${Object.entries(TILES).map(([k, t]) => `<div><i style="background:radial-gradient(${t.color},${t.side})">${t.label}</i><span>${t.name}</span></div>`).join('')}</div>
+      <div class="pg-leg">${Object.entries(TILES).map(([k, t]) => `<div><i style="background:radial-gradient(${t.color},${t.side})${t.label.length > 3 ? ';font-size:10px' : ''}">${t.label}</i><span>${t.name}</span></div>`).join('')}</div>
       <div class="rg-row"><button class="rg-btn go">Got it (Enter)</button></div>`;
     ov.append(c); document.body.append(ov);
     const go = () => { removeEventListener('keydown', k); ov.remove(); res(); }, k = e => (e.code === 'Enter' || e.code === 'Escape') && go();
@@ -520,7 +637,9 @@ function pickGame() {
 }
 const arena = new THREE.Group(); arena.visible = false; scene.add(arena);
 async function buildArenaFloor() {
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(42, 43, 1, 64), new THREE.MeshStandardMaterial({ color: new THREE.Color(S.board.path).multiplyScalar(0.85), roughness: 0.8 }));
+  if (arena.userData.built) return; arena.userData.built = true;
+  const tex = walkTexture(S.board.walk); tex.repeat.set(16, 16);
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(42, 43, 1, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
   floor.position.y = -0.5; floor.receiveShadow = true; arena.add(floor);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(42.5, 0.4, 8, 96), new THREE.MeshBasicMaterial({ color: 0xffd34d, toneMapped: false })); rim.rotation.x = Math.PI / 2; arena.add(rim);
   const pillar = await model(LF, 'Pillar_01').catch(() => null), lantern = await model(LF, 'Lantern_01').catch(() => null);
@@ -529,6 +648,7 @@ async function buildArenaFloor() {
     if (pillar) { const o = fit(pillar.clone(), 8); o.position.set(Math.cos(a) * 38, 0, Math.sin(a) * 38); arena.add(o); }
     if (lantern) { const l = fit(lantern.clone(), 1.6); l.position.set(Math.cos(a) * 38, 8, Math.sin(a) * 38); arena.add(l); }
   }
+  await dressArena(arena, world, S.board, world.low);
   arena.userData.base = arena.children.length;
 }
 function buzzButtons(show) {
@@ -558,8 +678,8 @@ const qpanel = {
     });
   },
 };
-async function runMinigame() {
-  const g = QS.get('mg') ? MINIGAMES.find(m => m.id === QS.get('mg')) ?? pickGame() : pickGame(), { mode, teams } = teamsFor();
+async function runMinigame(opts = {}) {
+  const g = QS.get('mg') ? MINIGAMES.find(m => m.id === QS.get('mg')) ?? pickGame() : pickGame(), { mode, teams } = opts.pot ? { mode: `Battle · ${opts.pot} coin pot`, teams: S.players.map(p => [p]) } : teamsFor();
   // roulette
   sfx('power'); music.start('race');
   const ov = el('div', 'rg-overlay'), card = el('div', 'rg-introcard rg-pop pg-mgcard');
@@ -601,11 +721,18 @@ async function runMinigame() {
   const order = teams.map((t, k) => ({ t, s: teamScore[k] })).sort((a, b) => b.s - a.s);
   const prize = new Map();
   const allTie = teamScore.every(s => s === best);
-  if (allTie) S.players.forEach(p => prize.set(p, 3)); // full draw: small consolation, not a jackpot
+  if (opts.pot) { // battle: 70% to first, 30% to second; ties split
+    const pot = opts.pot, firsts = order.filter(o => o.s === best).map(o => o.t[0]);
+    if (allTie) S.players.forEach(p => prize.set(p, Math.floor(pot / S.players.length)));
+    else if (firsts.length > 1) firsts.forEach(p => prize.set(p, Math.floor(pot / firsts.length)));
+    else { prize.set(firsts[0], Math.ceil(pot * 0.7)); const s2 = order.find(o => o.s < best).s, seconds = order.filter(o => o.s === s2).map(o => o.t[0]); seconds.forEach(p => prize.set(p, Math.floor(pot * 0.3 / seconds.length))); }
+    S.players.forEach(p => prize.has(p) || prize.set(p, 0));
+  }
+  else if (allTie) S.players.forEach(p => prize.set(p, 3)); // full draw: small consolation, not a jackpot
   else if (teams.length === S.players.length) { // free-for-all: 10 / 5 / 2 / 0 by place, tied players share a place
     order.forEach(({ t, s }) => { const place = order.findIndex(o => o.s === s); prize.set(t[0], [10, 5, 2, 0][place]); });
   } else order.forEach(({ t, s }) => t.forEach(p => prize.set(p, s === best ? 10 : 0)));
-  const winners = allTie ? [] : S.players.filter(p => prize.get(p) === 10);
+  const winners = allTie ? [] : order.filter(o => o.s === best).flatMap(o => o.t);
   winners.forEach(p => p.stats.mgWins++);
   sfx('win');
   const res = el('div', 'rg-overlay'), rc = el('div', 'rg-introcard rg-pop pg-mgcard');
@@ -664,7 +791,7 @@ async function finale() {
 
 // ---------- save / resume ----------
 function save() {
-  const data = { cfg: S.cfg, board: S.board.id, round: S.round, turn: S.turn, gemNode: S.gemNode, missed: [...S.missed.values()], lastGames: S.lastGames,
+  const data = { cfg: S.cfg, board: S.board.id, round: S.round, turn: S.turn, gemNode: S.gemNode, missed: [...S.missed.values()], lastGames: S.lastGames, order: S.order, bank: S.bank, traps: S.traps,
     players: S.players.map(p => ({ name: p.name, char: p.char, color: p.color, cpu: p.cpu, coins: p.coins, gems: p.gems, items: p.items, node: p.node, stats: p.stats, lastTeam: p.lastTeam })) };
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 }
@@ -681,12 +808,12 @@ async function startGame(cfg, saved) {
   const src = saved?.players ?? cfg.players.map(p => ({ ...p, coins: 10, gems: 0, items: [], node: 0, stats: { correct: 0, wrong: 0, mgWins: 0, mgCoins: 0, maxCoins: 10, events: 0, gemsBought: 0 }, lastTeam: 'blue' }));
   S.players = await Promise.all(src.map(async (p, i) => { const g = await makeFigure(p.char, p.color, 2.1); scene.add(g); return { ...p, i, g }; }));
   S.players.forEach(p => arrange(p.node));
-  if (saved) { S.round = saved.round; S.turn = saved.turn; S.lastGames = saved.lastGames ?? []; saved.missed?.forEach(m => S.missed.set(m.q, m)); placeGem(saved.gemNode); }
+  S.order = saved?.order ?? S.players.map(p => p.i); S.bank = saved?.bank ?? 0;
+  await placeHelpers();
+  if (saved) { S.round = saved.round; S.turn = saved.turn; S.lastGames = saved.lastGames ?? []; saved.missed?.forEach(m => S.missed.set(m.q, m)); placeGem(saved.gemNode); for (const [n, o] of Object.entries(saved.traps ?? {})) setTrap(+n, o); }
   else placeGem(newGemSpot());
   await buildArenaFloor();
-  // tile labels always read upright: spin each (round) tile so its label faces the camera
-  world.onUpdate(() => { if (S.B.group.visible) for (const t of S.B.tiles) t.rotation.y = Math.atan2(camera.position.x - t.position.x, camera.position.z - t.position.z) + TILE_ROT; });
-  window.DBG = { S, world, camera, MINIGAMES, runMinigame, takeTurn, quiz };
+  window.DBG = { S, world, camera, MINIGAMES, runMinigame, takeTurn, quiz, battle, thief, bankPass, bankLand, hiddenBlock, setTrap, land, decideOrder, rollDice, coinPop, move };
   $('loading').classList.remove('show'); $('hud').classList.add('show');
   renderHud(null); music.start(S.board.music);
   // opening fly-over
@@ -695,6 +822,7 @@ async function startGame(cfg, saved) {
     banner(S.board.name, '#fff', 2200); await W(2400);
     focusPos(S.B.nodes[S.gemNode].pos, 18); banner(`Reach the gem. A gem costs ${GEM_PRICE} coins.`, '#ff7be6', 2400); await W(2600);
     await showLegend();
+    if (!QS.get('mg')) await decideOrder();
   } else { banner(`Welcome back! Round ${S.round}`, '#fff', 1800); await W(1800); }
   while (S.round <= S.cfg.rounds) {
     if (S.turn === 0) {
@@ -705,7 +833,7 @@ async function startGame(cfg, saved) {
       banner(`Round ${S.round}`, '#fff', 1300); await W(1200);
     }
     if (QS.get('mg')) { await runMinigame(); continue; } // test mode: minigames only
-    while (S.turn < S.players.length) { await takeTurn(S.players[S.turn]); S.turn++; save(); }
+    while (S.turn < S.players.length) { await takeTurn(S.players[S.order[S.turn]]); S.turn++; save(); }
     await runMinigame();
     S.turn = 0; S.round++; save();
   }

@@ -4,11 +4,13 @@ import { THREE, model, fit, textPlane, rand, pick, clamp, damp, shake } from '..
 import { sfx } from '../../shared/audio.js';
 import { toast } from '../../shared/quiz.js';
 import { LF, recolor } from './boards.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const LANES = [-6, -2, 2, 6];
 const CPU_MASH = [5.2, 7, 9];             // presses per second by CPU level (easy, normal, hard)
 const loop = (ctx, fn) => new Promise(res => { const off = ctx.world.onUpdate((dt, t) => { const r = fn(dt, t); if (r !== undefined) { off(); res(r); } }); });
-const box = (w, h, d, color, opts = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...opts })); m.castShadow = m.receiveShadow = true; return m; };
+// rounded, glossy "toy" blocks instead of hard-edged boxes
+const box = (w, h, d, color, opts = {}) => { const r = Math.min(0.25, Math.min(w, h, d) * 0.22); const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.04, ...opts })); m.castShadow = m.receiveShadow = true; return m; };
 const glow = (geo, color) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
 const N = ctx => ctx.players.length;
 
@@ -21,8 +23,8 @@ export const MINIGAMES = [
     id: 'dash', name: 'Mash Dash', kind: 'Mash', how: 'Mash your button to sprint. First across the finish line wins.',
     async run(ctx) {
       const L = 34, figs = await Promise.all(ctx.players.map((_, i) => ctx.figure(i)));
-      const track = box(18, 0.4, L + 10, 0xd98c5f); track.receiveShadow = false; track.position.set(0, -0.2, -L / 2 + 10); ctx.arena.add(track);
-      LANES.forEach(x => { const s = box(0.2, 0.05, L + 10, 0xffffff); s.position.set(x + 2, 0.02, -L / 2 + 10); ctx.arena.add(s); });
+      const track = box(18, 0.4, L + 10, 0xd98c5f); track.receiveShadow = false; track.position.set(0, -0.14, -L / 2 + 10); ctx.arena.add(track);
+      LANES.forEach(x => { const s = box(0.2, 0.05, L + 10, 0xffffff); s.position.set(x + 2, 0.08, -L / 2 + 10); ctx.arena.add(s); });
       const fin = glow(new THREE.BoxGeometry(18, 0.06, 1.2), 0xffffff); fin.position.set(0, 0.05, -L + 14); ctx.arena.add(fin);
       figs.forEach((f, i) => { f.position.set(LANES[i], 0, 14); f.rotation.y = Math.PI; });
       const st = ctx.players.map(() => ({ z: -14, v: 0, done: 0, anim: '' }));
