@@ -1,7 +1,7 @@
 // Question bank + all shared screens: intro card, question pop-up, in-world prompt banner, HUD, results.
 import sample from './sample-questions.js';
 import { sfx, unlockAudio, music, setMuted, isMuted } from './audio.js';
-import { el } from './engine.js';
+import { el, GFX, GFX_KEY } from './engine.js';
 
 const css = document.createElement('link');
 css.rel = 'stylesheet'; css.href = new URL('./ui.css', import.meta.url).href;
@@ -91,8 +91,25 @@ const PRAISE = ['Correct!', 'Nice!', 'You got it!', 'Brilliant!', 'Nailed it!', 
 const pickPraise = () => PRAISE[Math.floor(Math.random() * PRAISE.length)];
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** Title card. showIntro({ title, tagline, howto: ['…'], controls: ['…'], music: 'race' }) resolves when Start is pressed. */
-export function showIntro({ title, tagline = '', howto = [], controls = [], music: style, color = '#ffb020' }) {
+/** Mini-characters offered in every character picker (Lane Legends, Deep Cast, Turbo Track driver). [model, name] */
+export const CHARACTERS = [['character-female-a', 'Ava'], ['character-male-a', 'Alex'], ['character-female-b', 'Bea'], ['character-male-b', 'Ben'],
+  ['character-female-c', 'Cleo'], ['character-male-c', 'Cole'], ['character-female-d', 'Dana'], ['character-male-d', 'Dev'],
+  ['character-robot', 'Robot'], ['character-knight', 'Knight'], ['character-alien', 'Alien'], ['character-zombie', 'Zombie']];
+/** Picker options for CHARACTERS, with pictures from thumb (pass engine's thumb). */
+export const characterOptions = thumb => CHARACTERS.map(([id, name]) => ({ id, name, img: () => thumb('mini-characters', id, { yaw: 0.35, pitch: 0.12, dist: 1.7 }) }));
+
+/** Saved player look for one picker slot: ride('space', 'ship', ['craft_racer', ...]) -> saved id, or the first. */
+export function ride(game, slot, ids) {
+  let v = null; try { v = localStorage.getItem(`rg-ride-${game}-${slot}`); } catch {}
+  return ids.includes(v) ? v : ids[0];
+}
+
+/**
+ * Title card. showIntro({ title, tagline, howto: ['…'], controls: ['…'], music: 'race', pickers }) resolves when Start is pressed,
+ * with the picker choices { slot: id }. pickers: [{ game, slot, label, options: [{ id, name, img?: () => Promise<url>, color? }] }].
+ * A choice is saved per browser at once; the game swaps its model after Start if it differs from what it loaded.
+ */
+export function showIntro({ title, tagline = '', howto = [], controls = [], music: style, color = '#ffb020', pickers = [] }) {
   return new Promise(resolve => {
     const set = loadSet();
     const ov = el('div', 'rg-overlay rg-intro');
@@ -100,10 +117,42 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       <div class="rg-gametitle">${title}</div><div class="rg-tagline">${tagline}</div>
       <div class="rg-cols"><div><h3>How to play</h3><ul>${howto.map(h => `<li>${h}</li>`).join('')}</ul></div>
       <div><h3>Controls</h3><ul>${controls.map(h => `<li>${h}</li>`).join('')}</ul></div></div>
+      <div class="rg-picks"></div>
+      <div class="rg-gfx">Graphics: ${GFX.map(([n, name]) => `<button type="button" data-n="${n}">${name}</button>`).join('')}</div>
       <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div>
       <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div>`;
     document.body.append(ov);
-    const go = () => { unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(); };
+    const choice = {};
+    for (const p of pickers) {
+      const ids = p.options.map(o => o.id);
+      choice[p.slot] = ride(p.game, p.slot, ids);
+      const row = el('div', 'rg-pick', `<h3>${esc(p.label)}</h3>`), chips = el('div', 'rg-chips');
+      for (const o of p.options) {
+        const b = el('button', 'rg-chip' + (o.id === choice[p.slot] ? ' on' : ''));
+        b.type = 'button'; b.title = o.name;
+        b.innerHTML = (o.color ? `<i style="background:${o.color}"></i>` : '<span class="rg-chipimg"></span>') + `<b>${esc(o.name)}</b>`;
+        if (o.img) o.img().then(url => { const s = b.querySelector('.rg-chipimg'); if (s) s.outerHTML = `<img alt="" src="${url}">`; }).catch(() => {});
+        b.onclick = () => {
+          choice[p.slot] = o.id; sfx('click'); b.blur();
+          try { localStorage.setItem(`rg-ride-${p.game}-${p.slot}`, o.id); } catch {}
+          chips.querySelectorAll('.rg-chip').forEach(c => c.classList.toggle('on', c === b));
+        };
+        chips.append(b);
+      }
+      row.append(chips); ov.querySelector('.rg-picks').append(row);
+    }
+    // Graphics: Standard is the floor (runs on the classroom ThinkPads); High adds glow, Max adds sharpness + soft shading.
+    let cur = null; try { cur = +localStorage.getItem(GFX_KEY); } catch {}
+    if (!GFX.some(([n]) => n === cur)) cur = GFX[0][0];
+    const gfxBtns = [...ov.querySelectorAll('.rg-gfx button')];
+    const markGfx = () => gfxBtns.forEach(b => b.classList.toggle('on', +b.dataset.n === cur));
+    gfxBtns.forEach(b => b.onclick = () => {
+      cur = +b.dataset.n; sfx('click'); b.blur(); markGfx();
+      try { localStorage.setItem(GFX_KEY, cur); } catch {}
+      dispatchEvent(new CustomEvent('rg-gfx', { detail: cur }));
+    });
+    markGfx();
+    const go = () => { unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(choice); };
     const onKey = e => { if (e.code === 'Enter' || e.code === 'Space') go(); };
     ov.querySelector('.go').onclick = go; addEventListener('keydown', onKey);
     addTopBar();

@@ -1,7 +1,7 @@
 // Deep Cast: cozy 3D fishing at golden hour. Cast, wait for the bite, then fight the fish: keep the line tension in the green
 // and answer questions to pull it in. Right answers = big reel boost, wrong = the fish runs. Rarer fish ask more questions.
-import { THREE, pointScale, createWorld, model, fit, animate, createInput, createParticles, damp, lerp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, wait } from '../../shared/quiz.js';
+import { THREE, pointScale, createWorld, model, fit, animate, createInput, createParticles, damp, lerp, clamp, rand, pick, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, wait, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -246,7 +246,13 @@ for (let i = 0; i < (LOW ? 6 : 11); i++) {
 // ---------- Player, rod, line, bobber ----------
 const CHARS = ['character-male-a', 'character-female-a', 'character-male-c', 'character-female-b', 'character-male-e', 'character-female-d'];
 const pl = new THREE.Group(); pl.position.copy(P0); scene.add(pl);
-let hero = null;
+let hero = null, fisherId = null;
+async function setFisher(id) {
+  const h = fit(await model('mini-characters', id), 1.85, 'y'); h.rotation.y = 0;
+  h.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  if (hero) pl.remove(hero);
+  hero = h; fisherId = id; pl.add(hero); animate(hero, 'idle');
+}
 const rod = new THREE.Group(); rod.position.set(0.3, 1.0, 0.25); pl.add(rod);
 const SEG = 6, SL = 3.1 / SEG, segs = [];
 {
@@ -745,19 +751,20 @@ window.DBG = {
 };
 hintEl.style.display = 'none'; $('jbtn').style.display = 'none';
 try {
-  const c = await model('mini-characters', pick(CHARS));
-  hero = fit(c, 1.85, 'y'); hero.rotation.y = 0; pl.add(hero); animate(hero, 'idle');
+  await setFisher(ride('fishing', 'fisher', CHARACTERS.map(c => c[0])));
 } catch (e) { console.warn('character failed', e); }
 pl.traverse(o => { if (o.isMesh) o.castShadow = true; });
 await sceneryPromise;
 applyDay(dayT);
 document.querySelector('.rg-loading').remove();
 world.start();
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'fishing', slot: 'fisher', label: 'Choose your angler', options: characterOptions(thumb) }],
   title: 'Deep Cast', tagline: 'Cast, hook, reel. Answer questions to land the big ones.', music: 'calm', color: '#4dd2c0',
   howto: ['Charge a cast: <b>farther water = rarer fish</b>', 'Wait for the bobber to dip, then press the instant it <b>BITES</b>', 'Keep the tension <b>needle in the green</b> to reel', 'Questions pop up mid-fight: right = <b>big reel boost</b>, wrong = it runs', 'Streaks raise the chance of rare &amp; legendary fish'],
   controls: ['<b>Hold Space / mouse / tap</b> charge · release to cast', '<b>A D / mouse</b> aim', 'Hold = reel, release = ease off', '<b>1-4</b> answer · <b>J</b> journal'],
 });
+if (picked.fisher !== fisherId) await setFisher(picked.fisher);
 introCam = false; hintEl.style.display = ''; $('jbtn').style.display = '';
 camera.position.set(2.4, P0.y + 3, P0.z + 6.2); smoothLook.set(0, 0.3, 12);
 roundT = 0; setState('idle');

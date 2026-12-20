@@ -1,7 +1,7 @@
 // Marble Rush: roll a glass marble down a twisting sky course. Forks in the track are the questions:
 // roll under the arch with the right answer to hit a boost pad and a gem shower. Wrong lanes are muddy and bumpy.
 import { THREE, createWorld, model, fit, createInput, createParticles, textPlane, damp, clamp, lerp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 import { buildCourse, createPhysics, R } from './course.js';
 
@@ -220,6 +220,10 @@ const glassMat = new THREE.MeshPhysicalMaterial({
   transparent: world.low, opacity: world.low ? 0.45 : 1,
 });
 const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), glassMat); glass.castShadow = true;
+const MARBLES = [['ff9ad5', 'Rose'], ['6fc8ff', 'Ocean'], ['8dff7a', 'Lime'], ['ffcf4d', 'Gold'], ['b48cff', 'Violet'], ['ff7a4d', 'Ember'], ['ffffff', 'Clear']];
+// Tint: through-glass colour in full quality; low quality (no transmission) tints the see-through surface instead.
+const setMarble = hex => { glassMat.attenuationColor.set('#' + hex); if (world.low) glassMat.color.set('#' + hex); };
+setMarble(ride('marble', 'color', MARBLES.map(m => m[0])));
 const swirl = (() => {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
   g.fillStyle = '#ff5fa8'; g.fillRect(0, 0, 256, 128);
@@ -541,12 +545,14 @@ world.onUpdate((dt, t) => { // intro fly-around while the title card is up
   camera.position.set(c.x + Math.cos(a) * 16, c.y + 8 + Math.sin(t * 0.4) * 1.5, c.z + 12 + Math.sin(a) * 16 + 10);
   camera.lookAt(c.x + c.tx * 10, c.y, c.z + c.tz * 10);
 });
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'marble', slot: 'color', label: 'Choose your marble', options: MARBLES.map(([id, name]) => ({ id, name, color: `radial-gradient(circle at 35% 30%, #fff, #${id} 45%, #${id}99)` })) }],
   title: 'Marble Rush', color: '#ee9ca7', music: 'adventure',
   tagline: 'Roll your glass marble down the sky course. Pick the lane with the right answer!',
   howto: ['Roll through glittering gems and past checkpoint flags', 'The track splits at <b>forks</b>: read the question, then roll under the arch with the right answer', 'Right lane = <b>boost pad</b> and a gem shower. Wrong lane = mud and bumpers', 'Fall off? You restart at the last checkpoint with a 3 second penalty'],
   controls: ['<b>WASD</b> / arrows: push the marble (relative to the camera)', '<b>Space</b>: small hop', 'Touch: joystick + HOP button'],
 });
+setMarble(picked.color);
 intro = false;
 camYaw = Math.atan2(course.start.tx, course.start.tz);
 camPos.set(ball.x - Math.sin(camYaw) * 9, ball.y + 4, ball.z - Math.cos(camYaw) * 9);

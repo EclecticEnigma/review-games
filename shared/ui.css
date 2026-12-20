@@ -56,6 +56,20 @@ button { font-family: inherit; }
 .rg-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; text-align: left; }
 .rg-cols h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
 .rg-cols ul { margin: 0; padding-left: 18px; line-height: 1.5; font-size: 16px; }
+.rg-picks:empty { display: none; }
+.rg-pick { margin-top: 10px; text-align: left; }
+.rg-pick h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.rg-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rg-chip { flex: 0 0 auto; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 3px; border-radius: 12px; border: 2px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: inherit; font: inherit; cursor: pointer; }
+.rg-chip:hover { background: rgba(255,255,255,.12); }
+.rg-chip.on { border-color: var(--accent); background: rgba(255,255,255,.16); }
+.rg-chip img, .rg-chip .rg-chipimg { width: 52px; height: 52px; object-fit: contain; }
+.rg-chip i { width: 40px; height: 40px; margin: 6px; border-radius: 50%; box-shadow: inset 0 -6px 10px rgba(0,0,0,.25), inset 0 6px 10px rgba(255,255,255,.35); }
+.rg-chip b { font-size: 11px; font-weight: 700; white-space: nowrap; }
+.rg-gfx { margin-top: 12px; font-size: 14px; opacity: .9; display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.rg-gfx button { padding: 4px 12px; border-radius: 999px; border: 2px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.rg-gfx button:hover { background: rgba(255,255,255,.12); }
+.rg-gfx button.on { border-color: var(--accent); background: rgba(255,255,255,.16); }
 .rg-setname { margin: 18px 0 4px; opacity: .75; font-size: 15px; }
 .rg-row { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
 .rg-btn { border: 0; border-radius: 16px; padding: 14px 28px; font-size: 20px; font-weight: 900; cursor: pointer; color: #1d1300; background: var(--accent);

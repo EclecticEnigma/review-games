@@ -1,6 +1,6 @@
 // Lane Legends: endless 3-lane temple runner. Run through the answer arch that matches the question.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -288,8 +288,14 @@ function setAnim(name, { once = false, speed = 1 } = {}) {
   }
   if (curAction) curAction.timeScale = speed;
 }
+let runnerId = null;
+async function setRunner(id) {
+  const b = fit(await model('mini-characters', id), 1.8, 'y'); b.rotation.y = Math.PI;
+  if (body) root.remove(body);
+  body = b; runnerId = id; root.add(body); curAnim = '';
+}
 async function buildPlayer() {
-  body = fit(await model('mini-characters', pick(CHARS)), 1.8, 'y'); body.rotation.y = Math.PI; root.add(body);
+  await setRunner(ride('runner', 'runner', CHARACTERS.map(c => c[0])));
   const shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(0.55, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
   shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.position.y = 0.05; root.add(shadowBlob); root.userData.blob = shadowBlob;
   setAnim('idle');
@@ -539,11 +545,13 @@ for (let i = 0; i < NCH; i++) { const c = makeChunk(); chunks.push(c); genChunk(
 document.querySelector('.rg-loading').remove();
 state = 'intro';
 world.start();
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'runner', slot: 'runner', label: 'Choose your runner', options: characterOptions(thumb) }],
   title: 'Lane Legends', tagline: 'Sprint through the jungle temple. Run through the right answer arch!', music: 'adventure', color: '#ffb020',
   howto: ['Dodge logs, rocks and crates: <b>jump</b> over low ones, <b>slide</b> under gates, swerve around tall blocks', 'Every ~15 seconds a question appears: run through the <b>arch with the right answer</b>', 'Right answer = boost, smash-through speed and a coin shower. Wrong = stumble', 'You have 3 lives. Reach the finish line after ' + TOTAL_Q + ' questions!'],
   controls: ['<b>← → / A D</b> change lane', '<b>↑ / W / Space</b> jump', '<b>↓ / S</b> slide (or drop fast in the air)', '<b>Touch:</b> swipe any direction'],
 });
+if (picked.runner !== runnerId) { await setRunner(picked.runner); setAnim('idle'); }
 state = 'countdown';
 camera.position.set(0, 4.4, P.z + 8.8);
 input.clearPresses();

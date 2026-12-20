@@ -14,9 +14,9 @@ export { THREE };
 
 const QS = new URLSearchParams(location.search);
 
-// Quality ladder, cheapest first. Each game starts at the saved level (level 0 on first visit) and the governor in
-// createWorld() climbs while the machine is under 75% busy and steps down above 90%, saving where it settles.
-// ?q=0..5 pins a level (no governor); ?q=reset starts over from 0; ?low = ?q=0.
+// Quality ladder, cheapest first. Every game starts at the player's Graphics choice (start screen), default level 2:
+// the floor, chosen for the classroom 14" ThinkPads (full res, smooth edges, shadows). Higher levels are opt-in.
+// ?gfx=0..5 pins a level for testing; ?low = ?gfx=0. (Not ?q: Sky Rings uses that for question count.)
 const LADDER = [
 // Every level keeps tone mapping + colour grade (cheap, one pass): games use over-bright toneMapped:false glow colours
 // that clip to white without it. Levels only add resolution, edge smoothing (msaa), shadows, bloom and AO.
@@ -27,11 +27,13 @@ const LADDER = [
   { scale: 1.5, msaa: 4, shadows: 2048, bloom: true },               // 4 sharper on hi-dpi screens, finer shadows
   { scale: 2, msaa: 4, shadows: 2048, bloom: true, ao: true },       // 5 ambient occlusion
 ];
-const QKEY = 'rg-quality-v2', TOP = LADDER.length - 1;
-const qArg = QS.has('low') ? '0' : QS.get('q');
-if (qArg === 'reset') localStorage.removeItem(QKEY);
+const TOP = LADDER.length - 1;
+/** Start-screen Graphics choices (ladder levels). Standard is the floor. */
+export const GFX_KEY = 'rg-gfx', GFX = [[2, 'Standard'], [3, 'High'], [5, 'Max']];
+const qArg = QS.has('low') ? '0' : QS.get('gfx');
 const PINNED = /^\d$/.test(qArg ?? '') ? Math.min(+qArg, TOP) : null;
-const START = PINNED ?? Math.min(+localStorage.getItem(QKEY) || 0, TOP);
+let saved = null; try { saved = +localStorage.getItem(GFX_KEY); } catch {}
+const START = PINNED ?? (GFX.some(([n]) => n === saved) ? saved : GFX[0][0]);
 const LOW = START < 2;
 
 /** Uniform for custom point shaders: gl_PointSize = size * K * uPx / -mv.z. Tracks the drawing-buffer height so points keep
@@ -164,11 +166,11 @@ export function createWorld(opts = {}) {
     if (composer?.grade) composer.grade.uniforms.aspect.value = innerWidth / innerHeight;
   });
 
-  // Governor: aim for 75-90% of the 60 fps frame budget. Load = GPU time per frame when the browser exposes a GPU
-  // timer, else CPU time; a dropped-frame rate counts as over 100%. Each change waits 1 s (shader compile) then measures 1.5 s.
-  // A level that overloaded becomes the ceiling for this game so it never bounces.
+  // Safety net: if a machine drops frames at the chosen level (under ~52 fps for 1.5 s), step down one level for this visit. Never climbs and never saves; the Graphics choice
+  // stays what the player picked. Load = GPU time when the browser exposes a GPU timer, else CPU time.
   const BUDGET = 1000 / 60, gl = renderer.getContext(), timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  let ceiling = TOP, gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }, query = null;
+  let gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }, query = null;
+  addEventListener('rg-gfx', e => { setLevel(e.detail); gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }; });
   function governor(rawSec, cpuMs) {
     if (PINNED !== null || document.hidden) return;
     if (rawSec > 0.5) { gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 }; return; } // tab switch or alert, not slowness
@@ -179,14 +181,10 @@ export function createWorld(opts = {}) {
     const workMs = Math.max(gov.work / gov.frames, gov.gpuN ? gov.gpu / gov.gpuN : 0);
     const load = (frameMs > BUDGET * 1.15 ? frameMs : workMs) / BUDGET;
     gov = { t: -1, frames: 0, work: 0, gpu: 0, gpuN: 0 };
-    let n = world.level;
-    if (load > 0.9 && n > 0) { ceiling = n - 1; n--; }
-    else if (load < 0.75 && n < ceiling) n++;
     world.load = load;
-    if (n === world.level) return;
-    setLevel(n);
-    localStorage.setItem(QKEY, n);
-    console.info(`[review-games] load ${(load * 100).toFixed(0)}% -> level ${n}`);
+    if (frameMs < BUDGET * 1.15 || world.level === 0) return; // only real dropped frames (under ~52 fps)
+    setLevel(world.level - 1);
+    console.info(`[review-games] load ${(load * 100).toFixed(0)}% -> level ${world.level} for this visit`);
   }
   function gpuBegin() {
     if (!timer || query) return false;
@@ -292,6 +290,37 @@ export function fit(obj, size, axis = 'y') {
   g.userData.size = b.getSize(new THREE.Vector3());
   g.userData.animations = obj.userData.animations; g.userData.inner = obj;
   return g;
+}
+
+// ---------- Menu pictures ----------
+let thumbR = null, thumbEnv = null;
+const thumbCache = new Map();
+/**
+ * Picture of a model for menus (ride picker): thumb('space-kit', 'craft_racer', { yaw }) -> PNG data URL.
+ * One small offscreen renderer, reused; each picture is made once per page.
+ */
+export function thumb(kit, name, { size = 112, yaw = 0.7, pitch = 0.32, height = null, dist = 1.9, hide = [] } = {}) {
+  const key = kit + '/' + name + '/' + yaw;
+  if (!thumbCache.has(key)) thumbCache.set(key, (async () => {
+    const raw = await model(kit, name, { shadows: false });
+    for (const n of hide) { const o = raw.getObjectByName(n); if (o) o.visible = false; } // e.g. the kart kit's blob driver
+    const obj = fit(raw, 1, 'max');
+    if (!thumbR) {
+      thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      thumbR.setPixelRatio(1); thumbR.setSize(size, size); thumbR.toneMapping = THREE.ACESFilmicToneMapping;
+      thumbEnv = new THREE.PMREMGenerator(thumbR).fromScene(new RoomEnvironment(), 0.04).texture;
+    }
+    const scene = new THREE.Scene(); scene.environment = thumbEnv; scene.environmentIntensity = 0.5;
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 3, 2);
+    scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a4a5a, 1.1), sun, obj);
+    obj.rotation.y = yaw;
+    const s = obj.userData.size, cy = height ?? s.y / 2, d = dist;
+    const cam = new THREE.PerspectiveCamera(32, 1, 0.01, 20);
+    cam.position.set(0, cy + Math.sin(pitch) * d, Math.cos(pitch) * d); cam.lookAt(0, cy, 0);
+    thumbR.render(scene, cam);
+    return thumbR.domElement.toDataURL('image/png');
+  })());
+  return thumbCache.get(key);
 }
 
 /** Preload many models in parallel: preload([['car-kit','kart-oobi'], ...]). */

@@ -1,6 +1,6 @@
 // Sky Rings: 3D arcade flight over a sunset archipelago. Answer questions by flying through the right glowing ring.
 import { THREE, createWorld, model, fit, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown } from '../../shared/quiz.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
 import { sfx, music } from '../../shared/audio.js';
 
 const Q_TOTAL = clamp(+(new URLSearchParams(location.search).get('q') || 15), 1, 15);
@@ -253,6 +253,12 @@ const birds = [];
 const planeG = new THREE.Group(), body = new THREE.Group(); planeG.add(body); scene.add(planeG);
 const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, metalness: 0.1, ...o });
 const mRed = std(0xe8453c), mCream = std(0xfff1d0), mBlue = std(0x2b6cb0), mDark = std(0x2b2f3a);
+// Paint schemes for the start-screen picker: [id, name, body, trim, accent].
+const PAINTS = [['classic', 'Classic', 0xfff1d0, 0xe8453c, 0x2b6cb0], ['sky', 'Sky', 0xf4f8ff, 0x2f7fe0, 0xffc93d], ['jungle', 'Jungle', 0x7d8f4a, 0xd9c08a, 0x3b4a2a],
+  ['midnight', 'Midnight', 0x26305a, 0xffc13d, 0x9fb6ff], ['sunset', 'Sunset', 0xff9a4a, 0x7a3fb8, 0xffe07a], ['bubblegum', 'Bubblegum', 0xffb3d6, 0xffffff, 0x36c2b4]];
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+const setPaint = id => { const p = PAINTS.find(p => p[0] === id) ?? PAINTS[0]; mCream.color.set(p[2]); mRed.color.set(p[3]); mBlue.color.set(p[4]); };
+setPaint(ride('sky', 'paint', PAINTS.map(p => p[0])));
 const add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; body.add(m); return m; };
 add(new THREE.CapsuleGeometry(0.62, 2.3, 6, 16).rotateX(Math.PI / 2), mCream).scale.y = 0.92;
 add(new THREE.CylinderGeometry(0.66, 0.62, 0.55, 18).rotateX(Math.PI / 2), mRed, 0, 0, 1.75);
@@ -600,11 +606,13 @@ document.querySelector('.rg-loading').remove();
 planeG.position.copy(P.pos); planeG.rotation.set(0, P.h, 0);
 mode = 'intro';
 world.start();
-await showIntro({
+const picked = await showIntro({
+  pickers: [{ game: 'sky', slot: 'paint', label: 'Choose your plane', options: PAINTS.map(([id, name, a, b]) => ({ id, name, color: `linear-gradient(135deg, ${hex(a)} 50%, ${hex(b)} 50%)` })) }],
   title: 'Sky Rings', tagline: 'Fly the archipelago. Thread the right ring to answer.', music: 'adventure', color: '#ff9a4d',
   howto: ['Each question appears with <b>glowing rings</b>, one answer on each', 'Fly through the <b>correct ring</b> for a boost refill and a bigger multiplier', 'Grab <b>gold rings</b> for points and boost, and avoid water and rocks (3 hearts)', 'After ' + Q_TOTAL + ' questions, land at the finish island'],
   controls: ['<b>W/S or ↑/↓</b> climb / dive', '<b>A D or ← →</b> bank and turn', '<b>Shift / Space</b> boost', 'Touch: joystick + BOOST button'],
 });
+setPaint(picked.paint);
 P.prev.copy(P.pos);
 mode = 'countdown';
 await countdown();
