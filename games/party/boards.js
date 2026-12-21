@@ -1,6 +1,7 @@
 // Gem Party boards: data for 6 boards + buildBoard(), which turns a board into a 3D island:
 // sculpted terrain, a raised walkway with spaces set into it, clustered scenery, landmarks and ambient motion.
 import { THREE, model, fit, rand } from '../../shared/engine.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // LihFolk models live in games/party/lihfolk/models; model() resolves kit paths against assets/models/.
 export const LF = '../../games/party/lihfolk/models';
@@ -39,14 +40,15 @@ export const BOARDS = [
     id: 'meadow', name: 'Meadow Mayhem', tag: 'Easy · sky island', music: 'adventure',
     blurb: 'A floating meadow with a shortcut through the middle. Event tiles: a gust of wind blows you ahead.',
     event: 'gust', sky: 'clear_day_cumulus_003', fog: [0xcfe3f7, 110, 330], base: 'sky',
-    grass: ['#6cc04a', '#4f9e3a'], soil: '#b98a55', rock: '#9a8a78',
-    walk: { style: 'cobble', color: '#e9dcc0', edge: '#a08766' },
+    grass: ['#7ed957', '#58bd3c'], soil: '#c99a5e', rock: '#a8957f',
+    walk: { style: 'cobble', color: '#fbf1da', edge: '#a08766' },
     loop: [[-30, -24], [0, -30], [30, -24], [36, 0], [30, 24], [0, 30], [-30, 24], [-36, 0]],
     branches: [{ a: [-36, 0], b: [36, 0], via: [[-12, 3], [12, -3]], bias: 'risky' }, { a: [30, 24], b: [-30, 24], via: [[16, 44], [-16, 44]], bias: 'lucky' }],
     groves: [[N, 'tree_oak', 8, 12], [N, 'tree_default', 7, 10], [LF, 'PineTree_01', 8, 10], [LF, 'PineTree_03', 6, 8], [N, 'tree_fat', 6, 6],
       [N, 'plant_bushLarge', 2.4, 18], [N, 'mushroom_redGroup', 1.4, 10], [LF, 'Boulder_01', 3, 6], [N, 'stump_roundDetailed', 1.4, 6], [N, 'log_stack', 2, 3]],
     border: [[N, 'flower_redA', 1, 3], [N, 'flower_yellowB', 1, 3], [N, 'flower_purpleA', 1, 2], [N, 'grass_large', 1, 4], [N, 'plant_bushSmall', 1.2, 2], [LF, 'Fence_01', 1.8, 1], [LF, 'Lantern_01', 1.6, 1], [N, 'mushroom_red', 0.8, 1]],
     cover: [[N, 'grass_large', 1, 5], [N, 'grass', 0.8, 4], [N, 'flower_yellowA', 0.9, 2], [N, 'flower_redC', 0.9, 2], [N, 'plant_bushSmall', 1.1, 2], [N, 'mushroom_tanGroup', 0.9, 1], [N, 'rock_smallA', 0.9, 1]],
+    giants: [[N, 'mushroom_redTall', 7, 4], [N, 'mushroom_tanTall', 6, 3], [N, 'flower_yellowA', 5, 3], [N, 'flower_redA', 4.5, 3], [N, 'flower_purpleA', 4.5, 2], [N, 'crop_melon', 4, 2], [N, 'crop_pumpkin', 3.6, 2]], ponds: 3,
     landmarks: [[N, 'tent_detailedOpen', 5, [0, -12]], [N, 'campfire_stones', 1.6, [5, -9]], [N, 'statue_obelisk', 7, [-16, -14]], [LF, 'Banner_01', 6, [16, 12]], [N, 'crops_cornStageD', 2.2, [-50, -6]], [N, 'crops_wheatStageB', 1.6, [-48, -2]], [N, 'crops_cornStageD', 2.2, [-50, 2]]],
   },
   {
@@ -61,6 +63,7 @@ export const BOARDS = [
       ['pirate-kit', 'rocks-sand-a', 3, 8], ['pirate-kit', 'patch-sand-foliage', 2.4, 10], [LF, 'Chest_01', 2, 4], ['pirate-kit', 'cannon', 2.2, 4]],
     border: [['pirate-kit', 'grass-plant', 1.2, 3], ['pirate-kit', 'rocks-sand-b', 1, 2], [LF, 'Barrel_01', 1.3, 1], ['pirate-kit', 'bottle-large', 0.8, 1], [N, 'plant_flatShort', 1.2, 2], ['pirate-kit', 'flag-pennant', 2.4, 1]],
     cover: [['pirate-kit', 'grass-patch', 1.4, 4], ['pirate-kit', 'rocks-sand-c', 1, 2], [N, 'plant_flatShort', 1, 3], ['pirate-kit', 'grass-plant', 1, 2]],
+    giants: [['pirate-kit', 'bottle-large', 5, 2], [LF, 'Chest_01', 4.5, 2], [LF, 'Barrel_01', 4, 3], ['pirate-kit', 'cannon-ball', 2.4, 4], [N, 'lily_large', 3, 0]],
     landmarks: [['pirate-kit', 'tower-complete-small', 11, [-10, -6]], ['pirate-kit', 'flag-pirate-high', 8, [26, 4]]],
     sea: [['pirate-kit', 'ship-pirate-large', 22, 2], ['pirate-kit', 'ship-wreck', 14, 1], ['pirate-kit', 'boat-row-small', 4, 4], ['pirate-kit', 'rocks-a', 6, 6]],
   },
@@ -75,7 +78,8 @@ export const BOARDS = [
     groves: [['space-kit', 'rock_crystalsLargeA', 4, 6, 0x9b7bff], ['space-kit', 'rock_crystalsLargeB', 4, 4, 0x5ee0ff], ['space-kit', 'satelliteDish_large', 6, 4], ['space-kit', 'hangar_roundGlass', 9, 3],
       ['space-kit', 'machine_generator', 3, 6], ['space-kit', 'rover', 3.5, 3], ['space-kit', 'craft_speederA', 4, 3], ['space-kit', 'barrels', 2.4, 6], ['space-kit', 'machine_wireless', 3, 4]],
     border: [['space-kit', 'rocks_smallA', 1, 3, 0x8a83c4], ['space-kit', 'rock_crystals', 1.2, 2, 0x9b7bff], [LF, 'Lantern_01', 1.6, 1], ['space-kit', 'machine_barrel', 1.2, 1], ['space-kit', 'pipe_supportLow', 1.4, 1]],
-    cover: [['space-kit', 'rocks_smallB', 1, 3, 0x8a83c4], ['space-kit', 'crater', 2.6, 2, 0x5a548f], ['space-kit', 'rock_crystals', 1, 1, 0x5ee0ff]],
+    cover: [['space-kit', 'rocks_smallB', 1, 3, 0x8a83c4], ['space-kit', 'crater', 2.6, 0.4, 0x5a548f], ['space-kit', 'rock_crystals', 1, 1, 0x5ee0ff]],
+    giants: [['space-kit', 'rock_crystalsLargeA', 9, 3, 0x9b7bff], ['space-kit', 'rock_crystalsLargeB', 8, 3, 0x5ee0ff], ['space-kit', 'astronautA', 7, 1], ['space-kit', 'alien', 5, 2], ['space-kit', 'satelliteDish', 7, 2]], ponds: 2, pondColor: 0x5ee0ff,
     landmarks: [['space-kit', 'rocket_baseA', 3, [-14, -16]], ['space-kit', 'hangar_largeA', 12, [-58, -4]], ['space-kit', 'satelliteDish_detailed', 8, [56, -18]], ['space-kit', 'astronautA', 2, [10, -14]]],
     floaters: [['space-kit', 'meteor_detailed', 6, 10], ['space-kit', 'craft_cargoA', 8, 2]],
   },
@@ -91,20 +95,22 @@ export const BOARDS = [
       [N, 'rock_tallB', 6, 6, 0x7aa6a0], [N, 'rock_tallE', 5, 6, 0xff8fa3], [N, 'plant_bushTriangle', 2.6, 12, 0xff7f50], [LF, 'Chest_01', 2.2, 3]],
     border: [[N, 'plant_flatShort', 1.2, 3, 0x37d0b5], [N, 'stone_smallFlatA', 1, 2, 0xe8d3b0], [LF, 'Gem_04', 0.9, 1, 0xff9ccf], [N, 'grass_leafs', 1, 3, 0x6fe3a1], [LF, 'Bottle_01', 0.8, 1]],
     cover: [[N, 'plant_flatShort', 1.1, 4, 0x37d0b5], [N, 'grass_leafs', 1, 4, 0x6fe3a1], [N, 'stone_smallA', 0.9, 2, 0xd9c49a], [LF, 'Gem_04', 0.7, 1, 0xff9ccf], [N, 'plant_bushSmall', 1, 2, 0xff7f50], [N, 'grass_leafsLarge', 1.4, 2, 0x2ec4b6]],
+    giants: [[LF, 'Gem_04', 6, 3, 0xff6fae], [LF, 'Gem_01', 5, 3, 0x9b5cff], [N, 'plant_flatTall', 9, 5, 0x2ec4b6], [LF, 'Bottle_01', 5, 2], [N, 'mushroom_tanTall', 6, 3, 0xff9a76]],
     landmarks: [['pirate-kit', 'ship-wreck', 16, [0, -4]], [LF, 'Chest_01', 3.5, [8, -10]], [N, 'statue_head', 8, [-52, -10]], [N, 'statue_column', 9, [54, -14]], [N, 'statue_columnDamaged', 7, [0, -56]]],
   },
   {
     id: 'castle', name: 'Castle Keep', tag: 'Hard · sky fortress', music: 'battle',
     blurb: 'Four courtyards around the keep, with diagonal moat paths. Event tiles: the Royal Decree splits everyone\'s coins evenly.',
     event: 'decree', sky: 'clear_day_cobalt_002', fog: [0xbcd2f6, 120, 340], base: 'sky',
-    grass: ['#6fb04e', '#558f3d'], soil: '#8f7a60', rock: '#8c8b93',
-    walk: { style: 'stone', color: '#d7d0c4', edge: '#8a8276' },
+    grass: ['#80d055', '#5fb443'], soil: '#a08868', rock: '#9a99a3',
+    walk: { style: 'stone', color: '#eee8dc', edge: '#8a8276' },
     loop: [[-12, -40], [12, -40], [12, -12], [40, -12], [40, 12], [12, 12], [12, 40], [-12, 40], [-12, 12], [-40, 12], [-40, -12], [-12, -12]],
     branches: [{ a: [40, 12], b: [12, 40], via: [[34, 34]], bias: 'lucky' }, { a: [-40, -12], b: [-12, -40], via: [[-34, -34]], bias: 'risky' }],
     groves: [[N, 'tree_oak', 8, 10], [LF, 'PineTree_01', 8, 10], [N, 'tree_detailed', 7, 8], [N, 'plant_bushDetailed', 2.2, 18], [LF, 'Barrel_01', 1.8, 6], [LF, 'Crate_01', 1.8, 4],
       ['tower-defense-kit', 'tower-round-crystals', 7, 4], [N, 'flower_purpleA', 1.2, 14], [LF, 'Table_01', 2.4, 3], ['tower-defense-kit', 'weapon-catapult', 3, 3]],
     border: [[N, 'flower_purpleB', 1, 2], [N, 'flower_redB', 1, 2], [N, 'plant_bushSmall', 1.2, 3], [LF, 'Lantern_01', 1.6, 1], [LF, 'Banner_01', 3.2, 1], [LF, 'Pillar_03', 2.6, 1]],
     cover: [[N, 'grass_large', 1, 5], [N, 'flower_purpleC', 0.9, 2], [N, 'flower_yellowC', 0.9, 2], [N, 'plant_bushSmall', 1.1, 2], [N, 'rock_smallFlatA', 0.9, 1]],
+    giants: [[N, 'mushroom_redTall', 6, 3], [N, 'flower_purpleB', 4.5, 3], [N, 'flower_yellowC', 4.5, 2], [N, 'crop_pumpkin', 3.6, 3], [LF, 'RoundShield_01', 4, 2], [LF, 'Longsword_01', 6, 2]], ponds: 2,
     landmarks: [['pirate-kit', 'tower-complete-large', 18, [0, -2]], ['pirate-kit', 'tower-complete-small', 10, [26, -26]], ['pirate-kit', 'tower-complete-small', 10, [-26, -50]],
       [LF, 'Pillar_01', 7, [-26, -26]], [N, 'statue_ring', 5, [54, -4]], [N, 'statue_obelisk', 7, [-54, -4]]],
   },
@@ -112,13 +118,14 @@ export const BOARDS = [
     id: 'speedway', name: 'Sunset Speedway', tag: 'Medium · race track', music: 'race',
     blurb: 'A long oval with an infield shortcut. Event tiles: hop in a turbo kart and zoom 8 tiles ahead.',
     event: 'turbo', sky: 'golden_hour_peach_002', fog: [0xe8b7ad, 140, 400], base: 'land',
-    grass: ['#78a84c', '#5f8f3c'], soil: '#a88a5c', rock: '#8a7f70',
+    grass: ['#88c955', '#68ad40'], soil: '#a88a5c', rock: '#8a7f70',
     walk: { style: 'asphalt', color: '#4d5260', edge: '#e8e8e8', kerb: true },
     loop: [[-50, -14], [-30, -26], [30, -26], [50, -14], [50, 14], [30, 26], [-30, 26], [-50, 14]],
     branches: [{ a: [50, -14], b: [-50, 14], via: [[20, 0], [-20, 0]], bias: 'risky' }],
     groves: [['racing-kit', 'treeLarge', 8, 26], ['racing-kit', 'treeSmall', 5, 20], [N, 'tree_default', 7, 12], [N, 'plant_bushLarge', 2.4, 14], ['car-kit', 'race', 3.5, 4], ['car-kit', 'race-future', 3.5, 3], ['racing-kit', 'tent', 4, 4], ['car-kit', 'cone', 0.9, 14], [LF, 'Barrel_01', 1.6, 8]],
     border: [['racing-kit', 'pylon', 0.9, 3], ['car-kit', 'cone', 0.8, 2], ['racing-kit', 'flagCheckersSmall', 2, 1], ['racing-kit', 'lightRed', 1.6, 1]],
     cover: [[N, 'grass_large', 1, 5], [N, 'flower_yellowA', 0.9, 2], [N, 'plant_bushSmall', 1.1, 2], ['car-kit', 'cone', 0.7, 1], [N, 'rock_smallA', 0.8, 1]],
+    giants: [['car-kit', 'race', 8, 1], ['car-kit', 'cone', 4, 3], ['racing-kit', 'flagCheckers', 8, 2], [LF, 'Medal_01', 6, 2], ['car-kit', 'wheel-racing', 4, 3]], ponds: 2,
     landmarks: [['racing-kit', 'grandStandCovered', 14, [0, -50]], ['racing-kit', 'grandStandCovered', 14, [-24, -50]], ['racing-kit', 'grandStandCovered', 14, [24, -50]], ['racing-kit', 'pitsGarage', 9, [-20, -4]], ['racing-kit', 'pitsGarage', 9, [-11, -4]], ['racing-kit', 'tentLong', 6, [22, -10]], ['racing-kit', 'billboard', 8, [0, -36]],
       ['racing-kit', 'tentRoofDouble', 6, [-8, -10]], ['racing-kit', 'flagCheckers', 5, [8, -10]], ['racing-kit', 'bannerTowerRed', 7, [-64, -4]], ['racing-kit', 'bannerTowerGreen', 7, [64, -4]]],
   },
@@ -210,7 +217,7 @@ function tileMaterial(type) {
       const grd = g.createRadialGradient(w * 0.42, h * 0.38, 10, w / 2, h / 2, w / 2);
       grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.12, T.color); grd.addColorStop(0.85, T.color); grd.addColorStop(1, T.side);
       g.fillStyle = grd; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 4, 0, 7); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 10; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 20, 0, 7); g.stroke();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 16; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 12, 0, 7); g.stroke();
       g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 4; g.beginPath(); g.arc(w / 2, h / 2, w / 2 - 28, 0, 7); g.stroke();
       g.fillStyle = type === 'start' ? '#1d2440' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
       const L = T.label.length; g.font = `900 ${L > 4 ? 50 : L > 2 ? 62 : 112}px system-ui, sans-serif`;
@@ -392,6 +399,24 @@ function particles(group, world, { count, area, y0, y1, color, size, rise = 0, t
   });
 }
 
+/** Merge static scenery into one mesh per material: ~950 draw calls become a few dozen. */
+function bake(src, into) {
+  src.updateMatrixWorld(true);
+  const buckets = new Map(), rest = [];
+  src.traverse(o => {
+    if (!o.isMesh) return;
+    if (Array.isArray(o.material) || o.isSkinnedMesh || o.isInstancedMesh) { rest.push(o); return; }
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const key = o.material.uuid + '|' + Object.keys(g.attributes).sort().join() + '|' + !!g.index + '|' + Object.keys(g.morphAttributes).length;
+    (buckets.get(key) ?? buckets.set(key, { m: o.material, gs: [] }).get(key)).gs.push(g);
+  });
+  for (const { m, gs } of buckets.values()) {
+    const merged = gs.length > 1 ? mergeGeometries(gs) : gs[0];
+    for (const g of merged ? [merged] : gs) { const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; into.add(mesh); }
+  }
+  for (const o of rest) { o.matrixWorld.decompose(o.position, o.quaternion, o.scale); into.add(o); }
+}
+
 // ---------- scenery placement ----------
 async function scatter(group, board, field, height, low) {
   const avoid = [];
@@ -412,6 +437,28 @@ async function scatter(group, board, field, height, low) {
     const foot = Math.max(o.userData.size.x, o.userData.size.z) / 2;
     for (let t = 0; t < 160; t++) { const a = t * 2.4, r = t * 0.5, x = lx + Math.cos(a) * r, z = lz + Math.sin(a) * r;
       if (clearOf(x, z, foot + 2.4) && onLand(x, z, foot) && !blocks(x, z, o.userData.size.y, foot)) { put(o, x, z, rand(-0.4, 0.4)); break; } }
+  }
+  // ponds: flat-ish open spots get a little pond with a sandy rim, stones and lily pads
+  const waterMat = new THREE.MeshStandardMaterial({ color: board.pondColor ?? 0x3fb6e0, roughness: 0.08, metalness: 0.2, emissive: board.pondColor ? board.pondColor : 0x000000, emissiveIntensity: board.pondColor ? 0.5 : 0 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: board.soil, roughness: 0.9 });
+  for (let i = 0, tries = 0; i < (board.ponds ?? 0) && tries < 300; tries++) {
+    const r = rand(4, 6.5), a = rand(0, 6.28), d = rand(8, reach), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (!onLand(x, z, r + 2) || field.dist(x, z, r + 5) < r + 3.5 || avoid.some(([ax, az, ar]) => (ax - x) ** 2 + (az - z) ** 2 < (ar + r + 1) ** 2)) continue;
+    const hs = Array.from({ length: 8 }, (_, k) => height(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r)), top = Math.max(...hs), deep = top - Math.min(...hs) + 1.2;
+    if (deep > 2.4) continue;
+    const pond = new THREE.Mesh(new THREE.CylinderGeometry(r, r, deep, 40), waterMat); pond.position.set(x, top + 0.08 - deep / 2, z); group.add(pond);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.45, 8, 48), rimMat); rim.rotation.x = Math.PI / 2; rim.position.set(x, top + 0.1, z); group.add(rim);
+    for (let k = 0; k < 10; k++) { const o = await make([N, 'stone_smallA', 1]); if (!o) break; const b = k / 10 * 6.28 + rand(-0.2, 0.2); o.position.set(x + Math.cos(b) * (r + 0.4), top, z + Math.sin(b) * (r + 0.4)); o.rotation.y = rand(0, 6.28); group.add(o); }
+    if (!board.pondColor) for (let k = 0; k < 3; k++) { const o = await make([N, 'lily_large', 1.6]); if (!o) break; const b = rand(0, 6.28), q = rand(0, r - 1.5); o.position.set(x + Math.cos(b) * q, top + 0.1, z + Math.sin(b) * q); o.rotation.y = rand(0, 6.28); group.add(o); }
+    avoid.push([x, z, r + 1]); i++;
+  }
+  // giant props: oversized mushrooms, flowers, fruit, gems... the storybook touch
+  for (const entry of board.giants ?? []) for (let i = 0, tries = 0; i < Math.ceil(entry[3] * (low ? 0.7 : 1)) && tries < 60; tries++) {
+    const a = rand(0, 6.28), d = rand(8, reach), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const o = await make(entry, rand(0.85, 1.2)); if (!o) break;
+    const foot = Math.max(o.userData.size.x, o.userData.size.z) / 2;
+    if (!onLand(x, z, foot) || !clearOf(x, z, foot + 2.2) || blocks(x, z, o.userData.size.y, foot)) continue;
+    put(o, x, z); i++;
   }
   // groves: small clusters away from the walkway
   for (const entry of board.groves) {
@@ -482,13 +529,22 @@ export async function buildBoard(world, board, low) {
   nodes.curves.forEach((c, i) => group.add(walkway(c, i === 0, wmats, 3.1, i * 0.004)));
 
   // tiles: a space set into the walkway, a little raised, label facing the camera
-  const tileGeo = new THREE.CylinderGeometry(1.5, 1.58, 0.16, 40);
+  const tileGeo = new THREE.CylinderGeometry(1.32, 1.4, 0.16, 40);
   const tiles = nodes.map(nd => {
     const t = new THREE.Mesh(tileGeo, tileMaterial(nd.type));
     t.position.copy(nd.pos); t.position.y = TILE_TOP - 0.08; t.rotation.y = TILE_ROT;
     t.receiveShadow = true; t.userData.node = nd.id; group.add(t); return t;
   });
   const setTile = (id, type) => { nodes[id].type = type; tiles[id].material = tileMaterial(type); };
+
+  // painted chevrons on the walkway between spaces, pointing the way round
+  const chev = new THREE.Shape([new THREE.Vector2(-0.55, -0.25), new THREE.Vector2(0, 0.3), new THREE.Vector2(0.55, -0.25), new THREE.Vector2(0.55, 0.05), new THREE.Vector2(0, 0.6), new THREE.Vector2(-0.55, 0.05)]);
+  const chevGeo = new THREE.ShapeGeometry(chev); chevGeo.rotateX(-Math.PI / 2);
+  const links = nodes.flatMap(nd => nd.next.map(nx => [nd.pos, nodes[nx].pos]));
+  const arrows = new THREE.InstancedMesh(chevGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }), links.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  links.forEach(([a, b], i) => { const d = b.clone().sub(a); q.setFromAxisAngle(up, Math.atan2(-d.x, -d.z)); m4.compose(a.clone().lerp(b, 0.5).setY(WALK_TOP + 0.03), q, one); arrows.setMatrixAt(i, m4); });
+  group.add(arrows);
 
   // junction arrows (shown when choosing)
   const arrowGeo = new THREE.ConeGeometry(0.7, 1.6, 4); arrowGeo.rotateX(Math.PI / 2);
@@ -501,7 +557,7 @@ export async function buildBoard(world, board, low) {
     });
   }
 
-  await scatter(group, board, field, height, low);
+  const deco = new THREE.Group(); await scatter(deco, board, field, height, low); bake(deco, group);
 
   const box = new THREE.Box3(); nodes.forEach(nd => box.expandByPoint(nd.pos));
   return { group, nodes, tiles, setTile, arrowsFor, centre: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()), height };

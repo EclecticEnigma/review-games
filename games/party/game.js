@@ -35,13 +35,15 @@ world.onUpdate(dt => { for (const m of mixers) m.update(dt); });
 const $ = id => document.getElementById(id);
 
 // camera rig: damped position + look target
-const cam = { pos: new THREE.Vector3(0, 30, 40), look: new THREE.Vector3(), rate: 3.5, lookNow: new THREE.Vector3() };
+const cam = { pos: new THREE.Vector3(0, 30, 40), look: new THREE.Vector3(), rate: 3.5, lookNow: new THREE.Vector3(), follow: null };
 world.onUpdate(dt => {
+  // glide with the player every frame while they walk, instead of re-aiming at each space
+  if (cam.follow) { const v = cam.follow.p.g.position, d = cam.follow.dist; cam.pos.set(v.x, v.y + d, v.z + d * 1.05); cam.look.set(v.x, 0.8, v.z); }
   camera.position.x = damp(camera.position.x, cam.pos.x, cam.rate, dt); camera.position.y = damp(camera.position.y, cam.pos.y, cam.rate, dt); camera.position.z = damp(camera.position.z, cam.pos.z, cam.rate, dt);
   cam.lookNow.x = damp(cam.lookNow.x, cam.look.x, cam.rate * 1.4, dt); cam.lookNow.y = damp(cam.lookNow.y, cam.look.y, cam.rate * 1.4, dt); cam.lookNow.z = damp(cam.lookNow.z, cam.look.z, cam.rate * 1.4, dt);
   camera.lookAt(cam.lookNow); shakeUpdate(camera, dt);
 });
-const setCam = (pos, look, snap) => { cam.pos.copy(pos); cam.look.copy(look); if (snap) { camera.position.copy(pos); cam.lookNow.copy(look); } };
+const setCam = (pos, look, snap) => { cam.follow = null; cam.pos.copy(pos); cam.look.copy(look); if (snap) { camera.position.copy(pos); cam.lookNow.copy(look); } };
 
 // ---------- state ----------
 const SAVE_KEY = 'party.save', SETUP_KEY = 'party.setup';
@@ -186,7 +188,7 @@ async function teleport(p, toId, style = 'arc') {
   p.g.scale.setScalar(1); sfx('land'); shake(0.3); fx.burst(to.clone().setY(1), { color: p.color, count: 30 });
   arrange(oldNode); arrange(toId); focus(p);
 }
-function focus(p, dist = 20) { focusPos(p.g.position, dist); }
+function focus(p, dist = 20) { focusPos(p.g.position, dist); cam.follow = { p, dist }; }
 function focusPos(v, dist = 20) { setCam(v.clone().add(new THREE.Vector3(0, dist, dist * 1.05)), v.clone().setY(0.8)); }
 function overview() { const c = S.B.centre, s = Math.max(S.B.size.x, S.B.size.z); setCam(c.clone().add(new THREE.Vector3(0, s * 0.95, s * 0.6)), c); }
 function toggleMap() { S.mapView = !S.mapView; $('mapbtn').classList.toggle('on', S.mapView); if (S.mapView) overview(); else focus(S.players[S.order[S.turn] ?? S.turn]); }
