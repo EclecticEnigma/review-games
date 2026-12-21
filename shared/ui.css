@@ -102,3 +102,32 @@ button { font-family: inherit; }
 
 @media (max-width: 640px) { .rg-choices { grid-template-columns: 1fr; } .rg-cols { grid-template-columns: 1fr; } .rg-choice { min-height: 58px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---------- multiplayer rooms (room.js) ---------- */
+.rg-lobby { margin-top: 14px; padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); }
+.rg-lobby h3 { margin: 0 0 8px; }
+.rg-lrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rg-lobby input { font: inherit; font-weight: 800; font-size: 17px; padding: 9px 12px; border-radius: 12px; border: 2px solid rgba(255,255,255,.2); background: rgba(0,0,0,.3); color: #fff; min-width: 0; }
+.rg-lobby input.code { width: 6.2em; text-transform: uppercase; letter-spacing: .12em; text-align: center; }
+.rg-lobby input.name { width: 9em; }
+.rg-lobby input:focus { outline: none; border-color: var(--accent, #ffb020); }
+.rg-btn.small { padding: 9px 16px; font-size: 16px; border-radius: 12px; }
+.rg-or { opacity: .7; font-weight: 700; }
+.rg-lerr { color: #ff9a9a; font-weight: 700; min-height: 1.2em; margin-top: 6px; }
+.rg-lcode { font-size: 18px; font-weight: 800; }
+.rg-lcode b { font-size: 40px; letter-spacing: .14em; color: var(--accent, #ffb020); margin-left: 8px; vertical-align: middle; }
+.rg-lhint { opacity: .8; margin: 4px 0 8px; }
+.rg-lplayers { display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow: auto; }
+.rg-lplayers span { padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.12); font-weight: 800; animation: rg-pop .3s; }
+.rg-lplayers span.me { background: var(--accent, #ffb020); color: #1d1300; }
+.rg-board { position: fixed; right: 14px; top: 70px; z-index: 30; width: 230px; background: rgba(10,14,30,.72); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px 10px; font-size: 14px; pointer-events: none; }
+.rg-bhead { font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; opacity: .7; margin-bottom: 4px; }
+.rg-brow, .rg-prow { display: grid; grid-template-columns: 2em 1fr auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 8px; }
+.rg-brow b, .rg-prow b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-brow i, .rg-prow i { font-style: normal; font-weight: 900; opacity: .7; }
+.rg-brow span, .rg-prow span { font-weight: 700; opacity: .85; font-size: 13px; }
+.rg-brow.me, .rg-prow.me { background: rgba(255,176,32,.25); }
+.rg-podium { margin-top: 12px; max-height: 30vh; overflow: auto; text-align: left; }
+.rg-podium h3 { margin: 0 0 6px; }
+.rg-prow { font-size: 16px; }
+.rg-prow.wait { opacity: .55; }

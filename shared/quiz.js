@@ -2,6 +2,7 @@
 import sample from './sample-questions.js';
 import { sfx, unlockAudio, music, setMuted, isMuted, GENRES, getGenre, setGenre, genreName } from './audio.js';
 import { el, GFX, GFX_KEY } from './engine.js';
+import { room, onMeta, lobbyBox, startRoom, report, mirrorHud, shareSet, scoreboard, podium } from './room.js';
 
 const css = document.createElement('link');
 css.rel = 'stylesheet'; css.href = new URL('./ui.css', import.meta.url).href;
@@ -26,8 +27,11 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
  *   quiz.stats                  -> { correct, wrong, streak, best }
  */
 export function createQuiz(world) {
-  const set = loadSet();
+  let set = loadSet();
   let deck = [], retry = [];
+  // Multiplayer: the host shares its question set; joiners swap to it.
+  shareSet(() => ({ name: set.name, questions: set.questions }));
+  onMeta(m => { if (!room.host && m.set?.questions?.length && quiz.set !== m.set) { set = quiz.set = m.set; deck = []; retry = []; } });
   const stats = { correct: 0, wrong: 0, streak: 0, best: 0 };
   const quiz = {
     set, stats,
@@ -42,6 +46,7 @@ export function createQuiz(world) {
       if (ok) { stats.correct++; stats.streak++; stats.best = Math.max(stats.best, stats.streak); }
       else { stats.wrong++; stats.streak = 0; if (question?.src && !retry.includes(question.src)) retry.push(question.src); }
       updateStreak();
+      report({ correct: stats.correct, wrong: stats.wrong });
     },
     ask({ title = 'Answer to power up!', reward = '', question } = {}) {
       return new Promise(resolve => {
@@ -120,6 +125,7 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       <div class="rg-picks"></div>
       <div class="rg-gfx">Graphics: ${GFX.map(([n, name]) => `<button type="button" data-n="${n}">${name}</button>`).join('')}</div>
       <div class="rg-gfx rg-music">Music: ${GENRES.map(([id, name]) => `<button type="button" data-g="${id}">${name}</button>`).join('')}</div>
+      <div class="rg-lobbyslot"></div>
       <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div>
       <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div>`;
     document.body.append(ov);
@@ -161,15 +167,27 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
       if (style) music.start(style);
     });
     markMus();
-    const go = () => { unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(choice); };
-    const onKey = e => { if (e.code === 'Enter' || e.code === 'Space') go(); };
+    let lstate = 'idle', started = false;
+    const lb = lobbyBox({ onGo: () => go(true), onState: st => {
+      lstate = st; const b = ov.querySelector('.go');
+      b.style.display = st === 'joined' ? 'none' : '';
+      b.textContent = st === 'host' ? 'Start for everyone' : 'Start';
+      const sn = ov.querySelector('.rg-setname b'); if (st === 'joined' && sn) sn.textContent = 'from the host';
+    } });
+    ov.querySelector('.rg-lobbyslot').append(lb.el);
+    const go = fromRoom => {
+      if (started || (lstate === 'joined' && fromRoom !== true)) return;
+      if (lstate === 'host' && fromRoom !== true) { startRoom(); return; } // the room's start event calls go(true) for everyone
+      started = true; if (room.active) scoreboard();
+      unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(choice); };
+    const onKey = e => { if (e.target.matches?.('input')) return; if (e.code === 'Enter' || e.code === 'Space') go(); };
     ov.querySelector('.go').onclick = go; addEventListener('keydown', onKey);
     addTopBar();
   });
 }
 
 /** Results screen with stars. showResults({ title:'Finished!', score, stats, lines:['3rd place'] }) */
-export function showResults({ title = 'Finished!', score = null, stats, lines = [], win = true }) {
+export function showResults({ title = 'Finished!', score = null, stats, lines = [], win = true, final, finalLabel }) {
   music.stop(); sfx(win ? 'win' : 'lose');
   const total = stats.correct + stats.wrong, pct = total ? Math.round(stats.correct / total * 100) : 0;
   const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 40 ? 1 : 0;
@@ -181,6 +199,12 @@ export function showResults({ title = 'Finished!', score = null, stats, lines = 
     <div class="rg-statrow"><div><b>${stats.correct}/${total}</b>correct</div><div><b>${pct}%</b>accuracy</div><div><b>${stats.best}</b>best streak</div></div>
     <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go" onclick="location.reload()">Play again</button></div></div>`;
   document.body.append(ov);
+  if (room.active) { // class room: post my result, list everyone's (Play again leaves the room)
+    report({ done: true, correct: stats.correct, wrong: stats.wrong, final: final ?? score ?? stats.correct, finalLabel: finalLabel ?? (score != null ? `${score.toLocaleString()} pts` : `${stats.correct}/${total} right`) });
+    podium(ov.querySelector('.results'));
+    ov.querySelector('.rg-row').before(ov.querySelector('.rg-podium'));
+    ov.querySelector('.go').textContent = 'Play again (alone)';
+  }
 }
 
 /** HUD box: hud('score', 'Score: 0') creates/updates a pill in the top-left stack. */
@@ -189,7 +213,7 @@ export function hud(id, html) {
   if (!wrap) { wrap = el('div', 'rg-hud'); document.body.append(wrap); }
   let p = wrap.querySelector(`[data-id="${id}"]`);
   if (!p) { p = el('div', 'rg-pill'); p.dataset.id = id; wrap.append(p); }
-  if (p.innerHTML !== html) p.innerHTML = html;
+  if (p.innerHTML !== html) { p.innerHTML = html; mirrorHud(id, html); }
   return p;
 }
 

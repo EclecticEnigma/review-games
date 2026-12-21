@@ -1,7 +1,8 @@
 // Turbo Track: 3D kart race. Drive through ? boxes, answer right to earn Turbo / Shield / Star items.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, textPlane, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
 import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
+import { room } from '../../shared/room.js';
 
 const LAPS = +(new URLSearchParams(location.search).get('laps') || 3);
 const W = 16;            // road width
@@ -117,16 +118,18 @@ async function makeKart(i) {
   return { g, kart, shield };
 }
 
+function gridPose(slot) {
+  const row = Math.floor(slot / 2), side = slot % 2 ? -1 : 1, idx = (N - 6 - row * 7) % N;
+  return { idx, offset: side * 3.5, pos: pts[idx].clone().addScaledVector(nrms[idx], side * 3.5), heading: Math.atan2(tans[idx].x, tans[idx].z) };
+}
+
 async function build() {
   const scenery = [];
   for (let i = 0; i < 6; i++) {
     const k = await makeKart(i);
-    const row = Math.floor(i / 2), side = i % 2 ? -1 : 1;
-    const idx = (N - 6 - row * 7) % N;
     racers.push({
-      ...k, name: NAMES[i], ai: i > 0, idx, lap: -1, done: false, finishTime: 0,
-      pos: pts[idx].clone().addScaledVector(nrms[idx], side * 3.5), heading: Math.atan2(tans[idx].x, tans[idx].z),
-      speed: 0, offset: side * 3.5, skill: 0.86 + i * 0.022, stun: 0, boost: 0, shieldT: 0, drift: 0, driftCharge: 0, item: null,
+      ...k, name: NAMES[i], ai: i > 0, ...gridPose(i), lap: -1, done: false, finishTime: 0,
+      speed: 0, skill: 0.86 + i * 0.022, stun: 0, boost: 0, shieldT: 0, drift: 0, driftCharge: 0, item: null,
     });
   }
   // scenery: trees, rocks, flowers off-track; grandstands and banners near start
@@ -300,7 +303,7 @@ async function checkBoxes(dt, t) {
     b.g.rotation.y = t * 1.5 + b.phase; b.g.rotation.x = Math.sin(t + b.phase) * 0.3; b.g.position.y = 1.6 + Math.sin(t * 2 + b.phase) * 0.3;
     if (b.cool > 0) continue;
     for (const r of racers) {
-      if (r.done || Math.hypot(r.pos.x - b.g.position.x, r.pos.z - b.g.position.z) > 2.6) continue;
+      if (r.net || r.done || Math.hypot(r.pos.x - b.g.position.x, r.pos.z - b.g.position.z) > 2.6) continue;
       b.cool = 3; fx.burst(b.g.position, { color: 0xffb020, count: 40 });
       if (r.ai) { if (!r.item && Math.random() < 0.55) giveItem(r); continue; }
       if (r.item) { sfx('coin'); continue; } // already holding one
@@ -318,7 +321,7 @@ function updateStars(dt) {
     st.m.position.lerp(goal, clamp(dt * 3 + st.t * dt * 6, 0, 1));
     st.m.rotation.y += dt * 10;
     if (Math.random() < 0.6) fx.burst(st.m.position, { color: 0xffe14d, count: 1, speed: 1, size: 0.3, life: 0.4, gravity: 0 });
-    if (st.m.position.distanceTo(goal) < 1.5 || st.t > 4) { scene.remove(st.m); stars.splice(s, 1); hitRacer(st.target); }
+    if (st.m.position.distanceTo(goal) < 1.5 || st.t > 4) { scene.remove(st.m); stars.splice(s, 1); hitRacer(st.target); if (st.target.net) room.net.set(room.x(`hit/${st.target.net}`), Date.now()); }
   }
 }
 
@@ -349,9 +352,10 @@ world.onUpdate((dt, t) => {
   for (const r of racers) {
     r.stun -= dt; r.boost -= dt; r.shieldT -= dt;
     r.shield.visible = r.shieldT > 0;
-    if (racing && !r.done) (r.ai ? updateAI : updatePlayer)(r, dt);
+    if (r.net) updateNet(r, dt);
+    else if (racing && !r.done) (r.ai ? updateAI : updatePlayer)(r, dt);
     else if (r.done) { r.speed = damp(r.speed, r.ai ? r.speed : 8, 1, dt); if (r.ai) updateAI(r, dt); else { r.heading = damp(r.heading, Math.atan2(tans[r.idx].x, tans[r.idx].z), 1, dt); r.pos.addScaledVector(tmp.set(Math.sin(r.heading), 0, Math.cos(r.heading)), r.speed * dt); nearestIdx(r); } }
-    if (!r.done && r.lap >= LAPS) { r.done = true; r.finishTime = raceTime; if (!r.ai) finish(); }
+    if (!r.net && !r.done && r.lap >= LAPS) { r.done = true; r.finishTime = raceTime; if (!r.ai) finish(); }
     r.g.position.copy(r.pos); r.g.rotation.y = r.heading;
     r.g.position.y = Math.sin(t * 30 + r.idx) * 0.03 * Math.min(1, r.speed / 10);
     if (r.boost > 0) fx.burst(r.pos.clone().addScaledVector(tmp.set(Math.sin(r.heading), 0, Math.cos(r.heading)), -1.8).setY(0.6), { color: 0xff7b00, count: 2, speed: 2, size: 0.45, life: 0.35, gravity: -2 });
@@ -384,11 +388,12 @@ function finish() {
   setTimeout(() => {
     showResults({
       title: place === 1 ? 'Champion!' : `${ordinal(place)} Place`, stats: quiz.stats, win: place <= 3,
+      final: -raceTime, finalLabel: `${raceTime.toFixed(1)}s`,
       lines: [`Race time ${raceTime.toFixed(1)}s`, `${LAPS} laps`],
     });
   }, 2500);
   // let AIs finish in the background
-  world.onUpdate(dt => { for (const r of racers) if (r.ai && !r.done) { updateAI(r, dt); if (r.lap >= LAPS) { r.done = true; r.finishTime = raceTime; } } });
+  world.onUpdate(dt => { for (const r of racers) if (r.ai && !r.net && !r.done) { updateAI(r, dt); if (r.lap >= LAPS) { r.done = true; r.finishTime = raceTime; } } });
 }
 
 window.DBG = { racers, pts, tans, nrms, camera, world, boxes };
@@ -414,6 +419,60 @@ if (picked.kart !== KARTS[0] || picked.driver !== DRIVERS[0]) {
   scene.remove(me.g); Object.assign(me, k);
 }
 intro = false;
+if (room.active && room.list().length > 1) goOnline();
 await countdown();
 racing = true;
 
+
+// ---------- Online race (room code) ----------
+// Each device drives its own kart and sends where it is 10 times a second; other players' karts copy that.
+// No CPU racers online (each device would invent different ones). Stars aimed at a player stun them on their own device.
+function goOnline() {
+  for (const r of racers.splice(1)) scene.remove(r.g);
+  const me = racers[0], slot = Math.max(0, room.list().findIndex(p => p.pid === room.pid));
+  Object.assign(me, gridPose(slot), { name: room.name });
+  me.g.position.copy(me.pos); me.g.rotation.y = me.heading;
+  const myPos = room.x(`pos/${room.pid}`);
+  room.net.onDisconnectRemove(myPos);
+  setInterval(() => room.net.set(myPos, {
+    x: +me.pos.x.toFixed(2), z: +me.pos.z.toFixed(2), h: +me.heading.toFixed(3), s: +me.speed.toFixed(1), l: me.lap, i: me.idx,
+    d: me.done ? 1 : 0, f: +me.finishTime.toFixed(2), b: me.boost > 0 ? 1 : 0, sh: me.shieldT > 0 ? 1 : 0, k: KARTS[0], dr: DRIVERS[0],
+  }), 100);
+  const t0 = Date.now();
+  room.net.onValue(room.x(`hit/${room.pid}`), t => { if (t > t0) hitRacer(me); });
+  const byPid = new Map(), making = new Set();
+  room.net.onValue(room.x('pos'), all => {
+    all = all || {};
+    for (const [id, r] of byPid) if (!all[id]) { scene.remove(r.g); racers.splice(racers.indexOf(r), 1); byPid.delete(id); }
+    for (const [id, m] of Object.entries(all)) {
+      if (id === room.pid) continue;
+      const r = byPid.get(id);
+      if (r) { r.msg = m; continue; }
+      if (making.has(id)) continue;
+      making.add(id);
+      addRemote(id, m).then(r => { making.delete(id); if (r) byPid.set(id, r); });
+    }
+  });
+  async function addRemote(id, m) {
+    const p = room.players[id]; if (!p) return null;
+    const slotN = room.list().findIndex(q => q.pid === id), i = clamp(slotN, 1, 5);
+    KARTS[i] = m.k || KARTS[i]; DRIVERS[i] = m.dr || DRIVERS[i];
+    const k = await makeKart(i).catch(() => null); if (!k) return null;
+    const tag = textPlane(p.name, 3.4, { w: 512, h: 128, font: 'bold 72px system-ui', color: '#fff', bg: 'rgba(0,0,0,.45)', radius: 40 });
+    tag.position.y = 3.4; k.g.add(tag);
+    const r = { ...k, tag, name: p.name, net: id, ai: true, msg: m, idx: m.i ?? 0, lap: m.l ?? -1, done: false, finishTime: 0,
+      pos: new THREE.Vector3(m.x, 0, m.z), heading: m.h, speed: 0, stun: 0, boost: 0, shieldT: 0, item: null };
+    racers.push(r);
+    return r;
+  }
+}
+function updateNet(r, dt) {
+  const m = r.msg; if (!m) return;
+  // aim a little ahead along their heading so 10 updates a second still look smooth
+  const ax = m.x + Math.sin(m.h) * m.s * 0.1, az = m.z + Math.cos(m.h) * m.s * 0.1;
+  r.pos.x = damp(r.pos.x, ax, 10, dt); r.pos.z = damp(r.pos.z, az, 10, dt);
+  let d = m.h - r.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); r.heading += d * Math.min(1, dt * 10);
+  r.speed = m.s; r.lap = m.l; r.idx = m.i; r.boost = m.b ? 0.2 : 0; r.shieldT = m.sh ? 0.2 : 0;
+  if (m.d && !r.done) { r.done = true; r.finishTime = m.f; }
+  r.tag.lookAt(camera.position);
+}

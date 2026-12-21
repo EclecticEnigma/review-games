@@ -148,6 +148,34 @@
 
   #loading { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(11,16,32,.92); font-size: 28px; font-weight: 900; }
   #loading.show { display: grid; }
+  /* Class teams: projector code panel + student controller */
+  .pg-code { font-weight: 800; margin-top: 10px; }
+  .pg-code b { font-size: 34px; letter-spacing: .14em; color: #ffb020; margin: 0 8px; vertical-align: middle; }
+  .pg-code small { display: block; opacity: .75; font-weight: 600; }
+  .pg-tlist { display: grid; gap: 6px; margin-top: 8px; }
+  .pg-tlist > div { border-left: 6px solid var(--pc); padding: 4px 10px; background: rgba(255,255,255,.05); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pg-tlist span { background: rgba(255,255,255,.12); padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 14px; }
+  .pg-tlist em { opacity: .5; font-size: 14px; }
+  body.pg-ctl-mode #hud, body.pg-ctl-mode .pg-top, body.pg-ctl-mode canvas { display: none !important; }
+  .pg-ctl { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 12px; padding: max(14px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--tc, #5b2a86) 55%, #0d1226), #0d1226 70%); color: #fff; overflow: hidden; touch-action: manipulation; user-select: none; }
+  .pg-ctl-card { margin: auto; width: min(420px, 100%); display: grid; gap: 12px; text-align: center; }
+  .pg-ctl-card input { font: inherit; font-weight: 800; font-size: 22px; padding: 12px; border-radius: 14px; border: 2px solid rgba(255,255,255,.2); background: rgba(0,0,0,.3); color: #fff; text-align: center; }
+  .pg-ctl-card #cc { text-transform: uppercase; letter-spacing: .2em; }
+  .pg-ctl-err { color: #ff9a9a; font-weight: 700; min-height: 1.2em; }
+  .pg-ctl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .pg-ctl-top b { font-size: 26px; color: var(--tc); text-shadow: 0 2px 0 rgba(0,0,0,.4); }
+  .pg-ctl-top span { opacity: .7; font-weight: 700; font-size: 14px; }
+  .pg-ctl-msg { font-size: 19px; font-weight: 700; line-height: 1.35; }
+  .pg-ctl-msg .ok { color: #5dff8a; } .pg-ctl-msg .no { color: #ff9a9a; }
+  .pg-ctl-q { font-size: 22px; font-weight: 900; margin-top: 6px; }
+  .pg-ctl-area { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pg-ctl-area .rg-choice { min-height: 64px; font-size: 18px; }
+  .pg-ctl-sent { grid-column: 1 / -1; text-align: center; font-size: 22px; font-weight: 900; color: #5dff8a; padding: 18px; }
+  .pg-ctl-tap { margin: auto auto 0; width: min(62vw, 36vh); aspect-ratio: 1; border-radius: 50%; border: 0; font: 900 clamp(30px, 8vw, 52px) system-ui; color: #fff; cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tc) 60%, #fff), var(--tc) 60%); box-shadow: 0 10px 0 rgba(0,0,0,.35), 0 20px 50px rgba(0,0,0,.4); }
+  .pg-ctl-tap.hit { animation: pg-tap .12s; }
+  @keyframes pg-tap { 50% { transform: translateY(6px) scale(.96); box-shadow: 0 4px 0 rgba(0,0,0,.35); } }
 </style>
 </head>
 <body>

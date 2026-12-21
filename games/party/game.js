@@ -6,6 +6,7 @@ import { sfx, music, setMuted, isMuted, unlockAudio, GENRES, getGenre, setGenre,
 import sample from '../../shared/sample-questions.js';
 import { BOARDS, TILES, LF, TILE_TOP, buildBoard, dressArena, walkTexture, stepsTo, recolor } from './boards.js';
 import { MINIGAMES } from './minigames.js';
+import { T, isController, controller, hostTeams, startTeams, teamVote, result as teamResult, idle as teamIdle, say as teamSay, teamsPanel } from './teams.js';
 
 // ---------- constants ----------
 const COLORS = ['#ff4d6d', '#3a86ff', '#ffbe0b', '#2ec4b6'];
@@ -108,20 +109,23 @@ function addCoins(p, n, quiet) {
 }
 
 // ---------- action bar (buttons for the current human) ----------
-function choose(options, { title = '', keys = true } = {}) {
+function choose(options, { title = '', keys = true, who = null } = {}) {
   // options: [{ label, value, cls, hint, disabled }] -> Promise(value). Keys 1-9 pick; Space/Enter picks the first.
   return new Promise(resolve => {
     const bar = $('actions'); bar.innerHTML = title ? `<div class="pg-acttitle">${title}</div>` : '';
     const row = el('div', 'pg-actrow'); bar.append(row); bar.classList.add('show');
     let done = false;
-    const finish = v => { if (done) return; done = true; sfx('click'); bar.classList.remove('show'); removeEventListener('keydown', onKey); clearInterval(poll); resolve(v); };
+    const finish = v => { if (done) return; done = true; sfx('click'); bar.classList.remove('show'); removeEventListener('keydown', onKey); clearInterval(poll); vote?.cancel(); if (vote) teamIdle(cur?.i); resolve(v); };
     options.forEach((o, k) => {
       const b = el('button', 'pg-act ' + (o.cls || ''), `${keys ? `<kbd>${k === 0 ? '␣' : k + 1}</kbd>` : ''}${o.label}${o.hint ? `<small>${o.hint}</small>` : ''}`);
       b.disabled = !!o.disabled; b.onclick = () => finish(o.value); row.append(b);
     });
     const onKey = e => { if (e.target.matches?.('input, textarea')) return; const n = parseInt(e.key); if (n >= 1 && n <= options.length && !options[n - 1].disabled) finish(options[n - 1].value); if ((e.code === 'Space' || e.code === 'Enter') && !options[0].disabled) { e.preventDefault(); finish(options[0].value); } };
     addEventListener('keydown', onKey);
-    clearPresses(); const cur = S.players[S.order[S.turn] ?? S.turn];
+    clearPresses(); const cur = who ?? S.players[S.order[S.turn] ?? S.turn];
+    // Class teams: the team's devices get the same buttons; the first tap decides.
+    const vote = T.on && cur?.cpu == null ? teamVote(cur.i, { choices: options.map(o => String(o.label).replace(/<[^>]*>/g, '') + (o.disabled ? ' (not now)' : '')) }, { kind: 'pick', first: true, ms: 36e5, title: String(title).replace(/<[^>]*>/g, '') }) : null;
+    vote?.then(k => { if (k != null && k >= 0 && !options[k].disabled) finish(options[k].value); });
     const poll = setInterval(() => { if (cur && cur.cpu == null && pressed(cur.i) && !options[0].disabled) finish(options[0].value); }, 50);
   });
 }
@@ -145,6 +149,12 @@ function askCard(p, { title = 'Question', reward = '', question } = {}) {
     let bar = null, tleft = S.cfg.timer;
     if (p.cpu == null && S.cfg.timer) { bar = el('div', 'pg-tbar', '<i></i>'); card.append(bar); }
     if (p.cpu != null) card.append(el('div', 'pg-cpu', `${esc(p.name)} is thinking…`));
+    let vote = null;
+    if (T.on && p.cpu == null) { // Class teams: everyone on the team answers on their device; most votes wins
+      const tl = el('div', 'pg-cpu', 'Team: answer on your devices!'); card.append(tl);
+      vote = teamVote(p.i, qq, { ms: (S.cfg.timer || 30) * 1000, onTally: (n, of) => { tl.textContent = `Team answers: ${n} of ${of}`; } });
+      vote.then(i => i != null && pick_(i));
+    }
     ov.append(card); document.body.append(ov);
     let done = false;
     const onKey = e => { const n = parseInt(e.key); if (p.cpu == null && n >= 1 && n <= btns.length) pick_(n - 1); };
@@ -154,6 +164,7 @@ function askCard(p, { title = 'Question', reward = '', question } = {}) {
     function pick_(i) {
       if (done) return; done = true; removeEventListener('keydown', onKey); clearInterval(tick);
       const ok = i === qq.answer; record(p, qq, ok); sfx(ok ? 'correct' : 'wrong');
+      if (vote) { vote.cancel(); teamResult(p.i, ok, `The answer: ${qq.choices[qq.answer]}`); }
       btns.forEach((b, j) => { b.disabled = true; if (j === qq.answer) b.classList.add('right'); else if (j === i) b.classList.add('wrong'); });
       card.querySelector('.pg-cpu')?.remove();
       card.append(el('div', 'rg-feedback ' + (ok ? 'ok' : 'no'), ok ? 'Correct!' : i < 0 ? `Time! The answer: <b>${esc(qq.choices[qq.answer])}</b>` : `The answer: <b>${esc(qq.choices[qq.answer])}</b>`));
@@ -243,7 +254,7 @@ async function rollDice(p, count, max, { values = null, color = null } = {}) {
   for (const x of dice) {
     if (count > 1) { p.g.position.x = x.d.position.x; p.g.position.z = x.d.position.z; }
     if (p.cpu != null) await W(700 + Math.random() * 500);
-    else await choose([{ label: 'Jump!', value: 1, cls: 'big', hint: `Hit the block: Space, click, or key ${KEYS[p.i][1]}` }]);
+    else await choose([{ label: 'Jump!', value: 1, cls: 'big', hint: `Hit the block: Space, click, or key ${KEYS[p.i][1]}` }], { who: p });
     await jumpHit(p, by);
     if (values) { if (!values.includes(x.n)) x.n = values[0]; values.splice(values.indexOf(x.n), 1); }
     x.done = true; total.push(x.n); x.mat.map.dispose(); x.mat.map = diceTexture(x.n, col);
@@ -598,6 +609,7 @@ function showLegend() {
 // ---------- turn ----------
 async function takeTurn(p) {
   renderHud(p); S.mapView = false; $('mapbtn').classList.remove('on');
+  if (p.cpu == null) teamIdle(p.i); else teamSay(-1, `${p.name}'s turn (CPU). Watch the big screen!`);
   focus(p); banner(`${esc(p.name)}'s turn`, p.color, 1200); playOnce(p.g, 'emote-yes', 'idle', 900); await W(1100);
   let dice = 1, fixed = null;
   // use an item?
@@ -673,10 +685,13 @@ const qpanel = {
       const p = S.players[who], bs = [...$('qpanel').querySelectorAll('button')];
       $('qpanel').querySelector('.pg-tiny').innerHTML = `<b style="color:${p.color}">${esc(p.name)}</b> buzzed! ${p.cpu != null ? 'Thinking…' : 'Pick an answer (1-4 or click).'}`;
       let done = false;
-      const fin = i => { if (done) return; done = true; removeEventListener('keydown', kk); const ok = i === qq.answer; record(p, qq, ok); sfx(ok ? 'correct' : 'wrong'); bs[i]?.classList.add(ok ? 'right' : 'wrong'); if (!ok) setTimeout(() => bs[i]?.classList.remove('wrong'), 1200); setTimeout(() => resolve(ok), 900); };
+      let fin = i => { if (done) return; done = true; removeEventListener('keydown', kk); const ok = i === qq.answer; record(p, qq, ok); sfx(ok ? 'correct' : 'wrong'); bs[i]?.classList.add(ok ? 'right' : 'wrong'); if (!ok) setTimeout(() => bs[i]?.classList.remove('wrong'), 1200); setTimeout(() => resolve(ok), 900); };
       const kk = e => { const n = parseInt(e.key); if (n >= 1 && n <= bs.length) fin(n - 1); };
       if (p.cpu != null) setTimeout(() => fin(Math.random() < CPU_ACC[p.cpu] ? qq.answer : pick(bs.map((_, i) => i).filter(i => i !== qq.answer))), 1200);
-      else { addEventListener('keydown', kk); bs.forEach((b, i) => { b.disabled = false; b.onclick = () => fin(i); }); }
+      else {
+        addEventListener('keydown', kk); bs.forEach((b, i) => { b.disabled = false; b.onclick = () => fin(i); });
+        if (T.on) { const v = teamVote(who, qq, { kind: 'buzz', first: true, ms: 20000 }); v.then(i => i != null && fin(i)); const f0 = fin; fin = i => { v.cancel(); f0(i); }; }
+      }
     });
   },
 };
@@ -690,6 +705,7 @@ async function runMinigame(opts = {}) {
   const rl = card.querySelector('.pg-roulette');
   for (let k = 0; k < 16; k++) { rl.textContent = MINIGAMES[(k * 5) % MINIGAMES.length].name; sfx('tick'); await wait(60 + k * 12); }
   rl.textContent = g.name; rl.classList.add('pop'); sfx('win');
+  teamSay(-1, `MINIGAME: ${g.name}. ${String(g.how).replace(/<[^>]*>/g, '')} Use the TAP button!`);
   await wait(700);
   const teamHtml = teams.length === S.players.length ? '' : `<div class="pg-teams">${teams.map(t => `<div>${t.map(p => `<b style="color:${p.color}">${esc(p.name)}</b>`).join(' + ')}</div>`).join('<span>vs</span>')}</div>`;
   const humans = S.players.filter(p => p.cpu == null);
@@ -864,6 +880,7 @@ async function setupScreen() {
     players: [0, 1, 2, 3].map(i => ({ name: i ? CHARS[i * 3][1] : 'Player 1', char: CHARS[i * 3][0], color: COLORS[i], type: i ? 'cpu1' : 'human' })) };
   const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
   const box = $('setup'); box.classList.add('show');
+  let classTeams = false;
   const sets = () => JSON.parse(localStorage.getItem('rg.sets') || '{}');
   const render = () => {
     const st = sets(), active = localStorage.getItem('rg.active'), cur = loadSet();
@@ -899,6 +916,8 @@ async function setupScreen() {
         <div id="pastebox" hidden><textarea id="pastetext" placeholder="What is 7 × 8? | 56 | 54 | 48 | 64&#10;photosynthesis | how plants make food from sunlight&#10;…"></textarea><input id="pastename" placeholder="Set name" value="My review set"><button class="rg-btn sm" id="pastesave">Save and use</button></div>
         <div id="qmsg" class="pg-tiny"></div>
       </div>
+      <h3>5 · Class teams <small>Every student plays on their own device, as part of a Person team.</small></h3>
+      <div class="pg-q"><label>Class teams <select id="classteams"><option value="0">Off (one screen)</option><option value="1" ${classTeams ? 'selected' : ''}>On (join with a code)</option></select></label><div id="teambox"></div></div>
       <div class="pg-go"><button class="rg-btn go" id="start">Start the party!</button></div></div>`;
     // wire up
     box.querySelectorAll('.pname').forEach(inp => inp.oninput = () => { cfg.players[inp.dataset.i].name = inp.value; });
@@ -916,6 +935,12 @@ async function setupScreen() {
     $('upload').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const s = parseMaterial(await f.text(), f.name); storeSet(s); render(); $('qmsg').textContent = `Loaded ${s.questions.length} questions from ${f.name}.`; } catch (err) { $('qmsg').textContent = err.message; $('qmsg').classList.add('err'); } };
     $('pastebtn').onclick = () => { $('pastebox').hidden = !$('pastebox').hidden; };
     $('pastesave').onclick = () => { try { const s = parseMaterial($('pastetext').value, $('pastename').value || 'My review set'); storeSet(s); render(); $('qmsg').textContent = `Saved ${s.questions.length} questions.`; } catch (err) { $('qmsg').textContent = err.message; $('qmsg').classList.add('err'); } };
+    $('classteams').onchange = e => { classTeams = e.target.value === '1'; render(); };
+    if (classTeams) {
+      const on = cfg.players.filter(p => p.type !== 'off'), teams = on.map((p, i) => ({ i, name: (p.name || 'Team').trim(), color: COLORS[cfg.players.indexOf(p)], human: p.type === 'human' })).filter(t => t.human).map(({ human, ...t }) => t);
+      if (!teams.length) $('teambox').innerHTML = '<div class="pg-tiny err">Set at least one player to Person: each Person is a team.</div>';
+      else hostTeams(teams).then(() => teamsPanel($('teambox'), teams)).catch(e => { $('teambox').innerHTML = `<div class="pg-tiny err">Could not open a room: ${esc(e.message)}</div>`; });
+    }
     $('resume')?.addEventListener('click', () => go(saved.cfg, saved));
     $('discard')?.addEventListener('click', () => { if (confirm('Throw away the saved game? This cannot be undone.')) { localStorage.removeItem(SAVE_KEY); location.reload(); } });
     $('start').onclick = () => {
@@ -927,7 +952,11 @@ async function setupScreen() {
   };
   cfg.players.forEach((p, i) => { p.color = COLORS[i]; setStageChar(i, p.char, COLORS[i], p.type !== 'off'); });
   render();
-  function go(c, s) { unlockAudio(); sfx('click'); box.classList.remove('show'); removeEventListener('resize', placeCam); startGame(c, s); }
+  async function go(c, s) {
+    unlockAudio(); sfx('click'); box.classList.remove('show'); removeEventListener('resize', placeCam);
+    if (classTeams) await startTeams(team => { presses[team]++; }).catch(() => {});
+    startGame(c, s);
+  }
 }
 
 // ---------- upload: turn notes into a question set ----------
@@ -986,8 +1015,11 @@ function topBar() {
   };
 }
 
+document.querySelector('.rg-loading')?.remove();
+if (isController) controller({ colors: COLORS }); // a student device in Class teams: no board, just the team buttons
+else {
 world.start();
 topBar();
-document.querySelector('.rg-loading')?.remove();
 if (QS.has('auto') && localStorage.getItem(SETUP_KEY)) { const c = JSON.parse(localStorage.getItem(SETUP_KEY)); startGame({ ...c, players: c.players.filter(p => p.type !== 'off').map((p, i) => ({ name: p.name, char: p.char, color: COLORS[i], cpu: p.type === 'human' ? null : +p.type.slice(3) })) }); }
 else setupScreen();
+}

@@ -30,6 +30,11 @@
   .card .txt { position: absolute; left: 18px; right: 18px; bottom: 16px; }
   .card h2 { margin: 0; font-size: clamp(20px, 3vh, 28px); font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
   .card p { margin: 4px 0 0; font-size: clamp(13px, 1.8vh, 15px); opacity: .9; line-height: 1.35; }
+  .joinbox input { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; width: 8em; }
+  .joinbox #jcode { width: 5.5em; text-transform: uppercase; letter-spacing: .1em; text-align: center; }
+  .joinbox button { font: inherit; font-weight: 900; font-size: 16px; padding: 8px 16px; border-radius: 10px; border: 0; background: #ffb020; cursor: pointer; }
+  #jerr { color: #ff9a9a; font-weight: 700; flex-basis: 100%; }
+  #jerr:empty { display: none; }
   footer { margin-top: clamp(6px, 1vh, 12px); opacity: .55; font-size: 13px; }
 </style>
 </head>
@@ -37,6 +42,7 @@
 <div class="wrap">
   <header>
     <div><h1>Review <span>Games</span></h1><div class="sub">Pick a game. Every right answer powers you up.</div></div>
+    <form class="setbox joinbox" id="join"><b>Join a class game</b><input id="jcode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code"><input id="jname" maxlength="14" placeholder="Your name" autocomplete="off" aria-label="Your name"><button>Join</button><span id="jerr"></span></form>
     <div class="setbox">Questions: <select id="set"></select><a href="editor.html">Edit sets</a></div>
   </header>
   <div class="grid" id="grid"></div>
@@ -44,6 +50,12 @@
 </div>
 <script type="module">
 import sample from './shared/sample-questions.js';
+import { joinRoom } from './shared/room.js';
+// Join a class game: the code knows which game it is, joinRoom sends this tab there.
+const jc = document.getElementById('jcode'), jn = document.getElementById('jname'), je = document.getElementById('jerr');
+jn.value = localStorage.getItem('rg-name') || '';
+jc.oninput = () => { jc.value = jc.value.toUpperCase().replace(/[^A-Z2-9]/g, ''); };
+document.getElementById('join').onsubmit = async e => { e.preventDefault(); je.textContent = ''; try { await joinRoom(jc.value, jn.value); } catch (err) { je.textContent = err.message; } };
 const GAMES = [
   ['party', 'Gem Party', 'Board Game · 2-4 players', 'Roll the dice, answer to power up, play 13 minigames, and grab the most gems. 6 boards. Upload your own review material.', '#ff4fd8,#5b2a86', 'wide'],
   ['kart', 'Turbo Track', 'Racing', 'Race 3 laps. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
