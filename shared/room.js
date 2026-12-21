@@ -4,7 +4,7 @@
 //   x/...  free space for a game's own sync (kart positions, Gem Party team prompts).
 import { connect, makeCode, makeId } from './net.js';
 
-export const GAME = location.pathname.match(/games\/([^/]+)\//)?.[1] ?? null;
+export const GAME = location.pathname.match(/\/games\/([^/]+)\//)?.[1] ?? null;
 const QS = new URLSearchParams(location.search);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cleanName = s => String(s || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 14);
