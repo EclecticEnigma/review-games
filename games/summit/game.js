@@ -1,6 +1,6 @@
 // Summit Scramble: 3D platformer up a floating mountain. Each zone ends at a checkpoint gate: answer to earn a power.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, lerp, clamp, rand, pick, shake, shakeUpdate, thumb } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, lerp, clamp, rand, pick, preload, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride, byLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const V3 = THREE.Vector3;
@@ -25,6 +25,7 @@ const rr = (a, b) => a + rng() * (b - a);
 // ---------- Models ----------
 const protos = {}, sizes = {};
 async function load(names) {
+  await preload(names.map(n => [KIT, n]));
   for (const n of names) {
     const p = await model(KIT, n); p.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(p), s = b.getSize(new V3), c = b.getCenter(new V3);
@@ -341,7 +342,7 @@ function updatePlayer(dt, t) {
 
   // jump: buffer + coyote + variable height + double jump power
   if (input.pressed('Space') && !finished) P.buffer = 0.14; else P.buffer -= dt;
-  P.coyote = P.grounded ? 0.12 : P.coyote - dt;
+  P.coyote = P.grounded ? byLevel(0.2, 0.12, 0.1) : P.coyote - dt;
   if (P.buffer > 0 && P.coyote > 0) {
     P.vel.y = JUMP; P.grounded = false; P.ground = null; P.coyote = 0; P.buffer = 0; P.airJumped = false; P.jumping = true;
     squash(0.78, 1.3); sfx('jump'); fx.burst(P.pos, { color: 0xe8dcc0, count: 8, speed: 2.5, size: 0.3, life: 0.4, gravity: 2 });
@@ -357,6 +358,9 @@ function updatePlayer(dt, t) {
   P.vel.y -= G * dt;
   const fall = hasPower('feather') ? -4.2 : -42;
   if (P.vel.y < fall) P.vel.y = hasPower('feather') ? damp(was, fall, 8, dt) : fall;
+
+  // Hard: a side gust pushes a climber who is in the air
+  if (!P.grounded && gust.blow > 0) { P.pos.x += gust.x * GUST * gust.blow * dt; P.pos.z += gust.z * GUST * gust.blow * dt; }
 
   // horizontal move + side collisions
   P.pos.x += P.vel.x * dt; P.pos.z += P.vel.z * dt;
@@ -405,12 +409,12 @@ function updatePlayer(dt, t) {
   for (const s of spikes) if (Math.abs(P.pos.x - s.x) < s.r && Math.abs(P.pos.z - s.z) < s.r && P.pos.y < s.top + 0.7 && P.pos.y > s.top - 1.2) hurt(s.x, s.z);
 
   // void
-  if (P.pos.y < ckpt.top - 26) { coins = Math.max(0, coins - 4); sfx('splash'); respawn('Back to the checkpoint! -4 coins'); }
+  if (P.pos.y < ckpt.top - 26) { const cost = byLevel(0, 4, 4); coins = Math.max(0, coins - cost); sfx('splash'); respawn(cost ? `Back to the checkpoint! -${cost} coins` : 'Back to the checkpoint!'); }
 }
 
 function land(b, v) {
   if (v < -7) { squash(1.25, 0.7); sfx('land'); fx.burst(P.pos, { color: 0xe8dcc0, count: 14, speed: 3.5, size: 0.35, life: 0.5, gravity: 3 }); if (v < -20) shake(0.25); }
-  if (b.kind === 'crumble' && b.state == null) { b.state = 1; b.timer = 0.7; sfx('click'); }
+  if (b.kind === 'crumble' && b.state == null) { b.state = 1; b.timer = byLevel(1.4, 0.7, 0.45); sfx('click'); }
 }
 const sq = { y: 1, xz: 1 };
 function squash(xz, y) { sq.xz = xz; sq.y = y; }
@@ -428,6 +432,53 @@ function updatePlatforms(dt, t) {
       else if (b.state === 3) { b.timer -= dt; if (b.timer <= 0) { b.state = null; b.active = true; b.mesh.visible = true; b.mesh.position.set(b.cx, b.top, b.cz); } }
     }
   }
+}
+
+/** Easy: wider normal and crumbling platforms. Hard: narrower ones. Their centres stay put, so every class climbs the same mountain. */
+function fitPlatforms() {
+  const k = byLevel(1.25, 1, 0.85), drift = byLevel(0.7, 1, 1.25), hard = byLevel(false, false, true);
+  for (const b of solids) {
+    if (b.type2 === 'mover') b.speed *= drift;
+    if (k === 1 || (b.kind !== 'normal' && b.kind !== 'crumble') || (hard && spikes.some(s => s.top === b.top && Math.hypot(s.x - b.cx, s.z - b.cz) < 1))) continue;
+    b.hw *= k; b.hd *= k; b.mesh.scale.x = b.mesh.scale.z = k;
+  }
+}
+
+// ---------- Side gusts (Hard, zones 4 to 6) ----------
+// Calm, then a warning, then the gust. It only moves a climber who is in the air, so waiting on a platform is always safe.
+const GUST = 2, CALM = 3.2, WARN = 1.3, BLOW = 2.4, NST = 46;
+const gust = { t: 0, x: 0, z: 0, side: 1, warn: 0, blow: 0 };
+const gustEl = document.getElementById('gust'), gustArrow = gustEl.querySelector('svg'), gustText = gustEl.querySelector('span');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const streaks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.035, 0.035), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }), NST);
+streaks.frustumCulled = false; streaks.visible = false; scene.add(streaks);
+const streakPos = Array.from({ length: NST }, () => new V3(rand(-11, 11), rand(-2.5, 6), rand(-11, 11)));
+function updateGusts(dt) {
+  const on = playing && !asking && byLevel(false, false, true) && zoneDone >= 3;
+  if (!on) { gust.t = gust.warn = gust.blow = 0; }
+  else {
+    const before = gust.t; gust.t += dt;
+    if (before < CALM && gust.t >= CALM) { // pick a side: straight across the way to the next platform
+      const a = path[P.pi], b = path[Math.min(path.length - 1, P.pi + 1)], l = Math.hypot(b.cx - a.cx, b.cz - a.cz) || 1;
+      gust.side *= -1; gust.x = -(b.cz - a.cz) / l * gust.side; gust.z = (b.cx - a.cx) / l * gust.side; sfx('tick');
+    }
+    if (before < CALM + WARN && gust.t >= CALM + WARN) sfx('whoosh');
+    if (gust.t >= CALM + WARN + BLOW) gust.t = 0;
+    const u = gust.t - CALM - WARN;
+    gust.warn = u < 0 && gust.t >= CALM ? 1 : 0; gust.blow = u < 0 ? 0 : Math.min(1, u / 0.3, (BLOW - u) / 0.3);
+  }
+  const show = gust.warn > 0 || gust.blow > 0;
+  gustEl.classList.toggle('show', show); gustEl.classList.toggle('blow', gust.blow > 0);
+  if (show) {
+    gustText.textContent = gust.blow > 0 ? 'Gust!' : 'Gust coming';
+    gustArrow.style.transform = `rotate(${Math.atan2(-(gust.x * f.x + gust.z * f.z), gust.x * rgt.x + gust.z * rgt.z)}rad)`; // the way it pushes, as seen on screen
+  }
+  const m = streaks.material; m.opacity = damp(m.opacity, calm ? 0 : gust.warn * 0.25 + gust.blow * 0.75, 6, dt); streaks.visible = m.opacity > 0.02;
+  if (!streaks.visible) return;
+  const v = (4 + 18 * gust.blow) * dt, len = 0.8 + 1.8 * gust.blow, wrap = n => n > 11 ? n - 22 : n < -11 ? n + 22 : n;
+  dummy.rotation.set(0, Math.atan2(-gust.z, gust.x), 0); dummy.scale.set(len, 1, 1);
+  streakPos.forEach((p, i) => { p.x = wrap(p.x + gust.x * v); p.z = wrap(p.z + gust.z * v); dummy.position.copy(p).add(P.pos); dummy.updateMatrix(); streaks.setMatrixAt(i, dummy.matrix); });
+  streaks.instanceMatrix.needsUpdate = true;
 }
 
 // ---------- Pickups, gates ----------
@@ -531,7 +582,7 @@ function updateCamera(dt, t) {
   camera.lookAt(camTarget.x, camTarget.y + 0.3 + lookUp, camTarget.z);
   shakeUpdate(camera, dt);
   const sp = Math.hypot(P.vel.x, P.vel.z);
-  camera.fov = damp(camera.fov, 60 + sp * 0.7 + (hasPower('boots') ? 6 : 0) + Math.max(0, -P.vel.y) * 0.15, 3, dt); camera.updateProjectionMatrix();
+  camera.fov = calm ? 60 : damp(camera.fov, 60 + sp * 0.7 + (hasPower('boots') ? 6 : 0) + Math.max(0, -P.vel.y) * 0.15, 3, dt); camera.updateProjectionMatrix();
 }
 
 const speed = new V3();
@@ -539,6 +590,7 @@ world.onUpdate((dt, t) => {
   if (!hero) return;
   if (playing) { elapsed += dt; power.t = Math.max(0, power.t - dt); if (power.t <= 0) power.id = null; }
   if (playing || finished) updatePlatforms(dt, t);
+  updateGusts(dt);
   if (playing) { updatePlayer(dt, t); pickups(dt, t); }
   else if (finished) { P.vel.set(0, 0, 0); }
   P.invuln -= dt;
@@ -589,7 +641,7 @@ addEventListener('pointermove', e => { if (!drag) return; yaw -= (e.clientX - dr
 addEventListener('pointerup', () => { drag = null; });
 
 // ---------- Boot ----------
-window.DBG = { P, power, solids, path, gates, crystals, coinsList, world, quiz, get coins() { return coins; }, set coins(v) { coins = v; }, teleport: i => { const b = path[i]; P.pos.set(b.cx, b.top, b.cz); P.vel.set(0, 0, 0); } };
+window.DBG = { P, power, gust, streaks, get zoneDone() { return zoneDone; }, set zoneDone(v) { zoneDone = v; }, solids, path, gates, crystals, coinsList, world, quiz, get coins() { return coins; }, set coins(v) { coins = v; }, teleport: i => { const b = path[i]; P.pos.set(b.cx, b.top, b.cz); P.vel.set(0, 0, 0); } };
 const zoneEnds = await buildLevel();
 buildCrystals();
 TOP = path[path.length - 1].top;
@@ -618,9 +670,15 @@ const picked = await showIntro({
   pickers: [{ game: 'summit', slot: 'hero', label: 'Choose your climber', options: HEROES.map(([id, name]) => ({ id, name, img: () => thumb(KIT, id, { yaw: 0.35, pitch: 0.15, dist: 1.7 }) })) }],
   title: 'Summit Scramble', tagline: 'Climb the floating mountain. Answer at every checkpoint to power up.', music: 'adventure', color: '#5dff8a',
   howto: ['Hop up the islands to the glowing summit', 'Each zone ends at a <b>checkpoint gate</b>: answer to win coins + a power', 'Speed boots, Double jump, Feather fall', 'Float off an island? You return to your last checkpoint', 'Purple <b>?</b> crystals off the path = bonus coins'],
+  levels: {
+    easy: 'Wider platforms that crumble slowly. Falling costs no coins.',
+    medium: 'The classic climb. Each fall costs up to 4 coins.',
+    hard: 'Smaller platforms that crumble fast. In zones 4 to 6, side gusts push you while you jump. Watch the arrow!',
+  },
   controls: ['<b>WASD / arrows</b> move', '<b>Space</b> jump (hold = higher)', '<b>Q / E</b> or drag: camera', '<b>1-4</b> answer questions'],
 });
 if (picked.hero !== heroId) { await setHero(picked.hero); setAnim('idle'); }
+fitPlatforms();
 intro = false;
 camera.fov = 60;
 await countdown();

@@ -11,6 +11,7 @@
   #boostfill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff9a1f, #ffe14d); transition: background .2s; }
   #boost.on #boostfill { background: linear-gradient(90deg, #35d0ff, #b6f4ff); box-shadow: 0 0 18px #35d0ff; }
   #boost.low #boostfill { background: #ff5a5a; }
+  @media (max-width: 640px) { #boost { bottom: 172px; } } /* clear of the joystick and button */
   #boost span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 900; letter-spacing: .15em; text-shadow: 0 1px 2px #000; }
   #wp { position: fixed; z-index: 9; pointer-events: none; transform: translate(-50%, -50%); text-align: center; font-weight: 900; font-size: 15px; text-shadow: 0 2px 4px #000; display: none; }
   #wp i { display: block; font-style: normal; font-size: 30px; color: #ffe14d; filter: drop-shadow(0 0 8px #ff9a1f); animation: bob 1s ease-in-out infinite alternate; }

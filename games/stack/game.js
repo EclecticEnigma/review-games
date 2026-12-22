@@ -1,10 +1,10 @@
 // Sky Stack: 3D tower stacking. Drop sliding blocks, slice overhangs, answer supply-drop questions for power-ups.
-import { THREE, createWorld, model, fit, createInput, createParticles, damp, lerp, clamp, rand, pick, el, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, wait } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, createInput, createParticles, damp, lerp, clamp, rand, pick, preload, el, shake, shakeUpdate } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, wait, byLevel, getLevel } from '../../shared/quiz.js';
 import { sfx, unlockAudio, isMuted } from '../../shared/audio.js';
 
 const H = 1, BASE = 6, R = 7.5, HOVER = 2.6, Q_EVERY = 5, Q_MAX = 15, TY = -190;
-const BEST_KEY = 'rg.stack.best';
+const SWING_FROM = 10, SWING_EVERY = 4, ROPE = 12; // Hard: which blocks swing, and the rope length
 
 const world = createWorld({ sky: [0x2f7de1, 0xbfe6ff], fog: [0xbfe6ff, 130, 560], shadowSize: 16, fov: 50, envIntensity: 0.7, far: 1800, bloom: { strength: 0.3, radius: 0.6, threshold: 0.9 } });
 const { scene, camera, sun, hemi } = world;
@@ -20,13 +20,14 @@ const rings = [];
 let cur = null;               // sliding block
 let phase = 'loading';        // loading | intro | slide | drop | ask | over
 let streak = 0, bonus = 0, wob = 0, wobTarget = 0, dropT = 0, readyAt = 0, fovKick = 0;
-let slowLeft = 0, fastLeft = 0, autoLeft = 0, secondUsed = false, tap = false;
+let slowLeft = 0, fastLeft = 0, autoLeft = 0, chances = 1, tap = false;
 let camTY = 0, crate = null;
-let best = +(localStorage.getItem(BEST_KEY) || 0);
+let bestKey = 'rg.stack.best', best = 0; // one best height per level, set after the start card
 const height = () => blocks.length - 1;
 const score = () => height() + bonus;
-const tolNow = () => Math.max(0.12, 0.3 - height() * 0.002);
-const speedNow = () => Math.min(5.5 + height() * 0.09, 12) * (slowLeft > 0 ? 0.6 : 1) * (fastLeft > 0 ? 1.3 : 1);
+const tolNow = () => { const [floor, start] = byLevel([0.25, 0.45], [0.12, 0.3], [0.15, 0.26]); return Math.max(floor, start - height() * 0.002); };
+const speedNow = () => { const [start, step, top] = byLevel([4, 0.05, 8], [5.5, 0.09, 12], [7, 0.11, 14]); return Math.min(start + height() * step, top) * powerSpeed(); };
+const powerSpeed = () => (slowLeft > 0 ? 0.6 : 1) * (fastLeft > 0 ? 1.3 : 1);
 
 addEventListener('pointerdown', e => { if (!e.target.closest('.rg-overlay,.rg-top,button,a')) tap = true; });
 
@@ -96,23 +97,28 @@ cloudMesh.frustumCulled = false; scene.add(cloudMesh);
 {
   const layers = LOW ? 5 : 9, per = LOW ? 3 : 5;
   for (let L = 0; L < layers; L++) for (let c = 0; c < per; c++) {
-    const a = rand(0, 6.28), r = rand(10, 42), cx = Math.cos(a) * r, cz = Math.sin(a) * r, y = 13 + L * 14 + rand(-2, 2), spd = rand(0.4, 1.2);
-    for (let p = 0; p < 5 && puffs.length < 260; p++) puffs.push({ x: cx + rand(-5, 5), y: y + rand(-1, 1), z: cz + rand(-3, 3), s: rand(3, 6), spd, a });
+    const a = rand(0, 6.28), r = rand(38, 62), y = 13 + L * 14 + rand(-2, 2), spd = rand(0.4, 1.2) / r;
+    for (let p = 0; p < 5 && puffs.length < 260; p++) puffs.push({ a: a + rand(-7, 7) / r, r: r + rand(-3, 3), y: y + rand(-1, 1), s: rand(4, 7.5), spd });
   }
   cloudMesh.count = puffs.length;
 }
 const dummy = new THREE.Object3D();
+/** Clouds circle the tower, always farther out than the camera, so none can pass in front of it. */
 function updateClouds(dt) {
+  const out = viewDist() - 20;
   puffs.forEach((p, i) => {
-    p.x += p.spd * dt; if (p.x > 60) p.x -= 120;
-    dummy.position.set(p.x, p.y, p.z); dummy.scale.set(p.s, p.s * 0.55, p.s * 0.9); dummy.updateMatrix(); cloudMesh.setMatrixAt(i, dummy.matrix);
+    p.a += p.spd * dt;
+    dummy.position.set(Math.cos(p.a) * (p.r + out), p.y, Math.sin(p.a) * (p.r + out)); dummy.rotation.y = -p.a; dummy.scale.set(p.s * 0.9, p.s * 0.55, p.s); dummy.updateMatrix(); cloudMesh.setMatrixAt(i, dummy.matrix);
   });
   cloudMesh.instanceMatrix.needsUpdate = true;
 }
+const viewDist = () => Math.max(20, 12 / (0.466 * camera.aspect)); // camera to tower: farther back on tall phone screens
 
 // ---------- town far below ----------
 const cars = [];
 async function buildTown() {
+  const names = { 'nature-kit': ['tree_default', 'tree_pineTallA', 'tree_oak', 'tree_fat', 'tree_detailed', 'tent_smallClosed', 'tent_detailedClosed', 'rock_largeA', 'plant_bushLarge', 'flower_redA', 'flower_yellowB', 'flower_purpleA', 'mushroom_redGroup'], 'car-kit': ['sedan', 'taxi', 'van', 'suv', 'truck', 'ambulance', 'police', 'delivery', 'hatchback-sports', 'firetruck', 'box'] };
+  await preload(Object.entries(names).flatMap(([kit, list]) => list.map(n => [kit, n])));
   const ground = new THREE.Mesh(new THREE.CircleGeometry(430, 48), new THREE.MeshStandardMaterial({ color: 0x6fbf55, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = TY; scene.add(ground);
   const mt = new THREE.MeshStandardMaterial({ color: 0x6c8fa8, flatShading: true, roughness: 1 });
@@ -200,9 +206,29 @@ function spawn() {
   const top = blocks[blocks.length - 1], n = blocks.length, axis = n % 2 ? 'x' : 'z';
   cur = { i: n, axis, w: top.w, d: top.d, c: top[axis], o: top[axis === 'x' ? 'z' : 'x'], p: rand(0, 1) < 0.5 ? -R : R, dir: 0, mesh: mkMesh(blockMat(n)) };
   cur.dir = cur.p < 0 ? 1 : -1;
+  cur.swing = byLevel(false, false, n >= SWING_FROM && (n - SWING_FROM) % SWING_EVERY === 0); cur.t = cur.dir * -Math.PI / 2;
   cur.mesh.scale.set(cur.w, H, cur.d); cur.pop = 0;
   placeCur(HOVER);
+  if (cur.swing) toast('Swinging block!', { size: 'small', color: '#ffe14d' });
   input.clearPresses(); tap = false; readyAt = performance.now() + 250;
+}
+/** Where the block hangs above the tower. A swinging block follows the arc of its ropes. */
+const hangY = bob => HOVER + bob + (cur.swing ? ROPE - Math.sqrt(ROPE * ROPE - cur.p * cur.p) : 0);
+const ropeGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8), ropeMat = new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0x6a5320, roughness: 0.6 });
+const ropes = [-1, 1].map(() => { const m = new THREE.Mesh(ropeGeo, ropeMat); m.visible = false; scene.add(m); return m; });
+const beam = new THREE.Mesh(unitBox, new THREE.MeshStandardMaterial({ color: 0x59616e, roughness: 0.7 })); beam.visible = false; scene.add(beam);
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+/** Two ropes, one at each side of the swinging block, hang from a fixed beam high above the tower. */
+function updateRopes() {
+  const on = beam.visible = !!cur?.swing && phase === 'slide';
+  if (on) { const x = cur.axis === 'x'; beam.position.set(x ? cur.c : cur.o, cur.i * H + H + HOVER + ROPE, x ? cur.o : cur.c); beam.scale.set(x ? cur.w + 0.6 : 0.5, 0.4, x ? 0.5 : cur.d + 0.6); }
+  ropes.forEach((m, i) => {
+    m.visible = on; if (!on) return;
+    const e = (i ? 1 : -1) * cur[cur.axis === 'x' ? 'w' : 'd'] * 0.42, x = cur.axis === 'x';
+    _a.copy(cur.mesh.position); _a.y += H / 2; _a[cur.axis] += e;
+    _b.set(x ? cur.c + e : cur.o, cur.i * H + H + HOVER + ROPE, x ? cur.o : cur.c + e);
+    m.position.copy(_a).lerp(_b, 0.5); m.scale.y = _a.distanceTo(_b); m.quaternion.setFromUnitVectors(UP, _b.sub(_a).normalize());
+  });
 }
 function placeCur(yOff) {
   const w = cur.axis === 'x';
@@ -280,7 +306,7 @@ function land() {
   showCombo();
   cur = null;
   if (slowLeft > 0) slowLeft--; if (fastLeft > 0) fastLeft--;
-  if (height() > best) { best = height(); localStorage.setItem(BEST_KEY, best); }
+  if (height() > best) { best = height(); localStorage.setItem(bestKey, best); }
   if (height() % Q_EVERY === 0) supply(); else { spawn(); phase = 'slide'; }
 }
 
@@ -290,8 +316,8 @@ async function fail() {
   debris.push({ m, vx: rand(-1, 1), vy: 0, vz: rand(-1, 1), wx: rand(-2, 2), wy: rand(-1, 1), wz: rand(-2, 2), life: 6 });
   wobTarget = 1; shake(0.7); sfx('hit'); sfx('boom'); toast('MISSED!', { color: '#ff7a8a' });
   await wait(1200);
-  if (!secondUsed) {
-    secondUsed = true; phase = 'ask';
+  if (chances > 0) {
+    chances--; phase = 'ask';
     const r = await quiz.ask({ title: 'Second chance', reward: 'Answer right to save your tower!' });
     if (r.correct) {
       wobTarget = 0; toast('Phew! Keep stacking!', { color: '#5dff8a' }); sfx('power');
@@ -304,11 +330,12 @@ async function fail() {
 
 async function collapse() {
   phase = 'over'; wobTarget = 0; wob = 0; sfx('boom'); shake(0.9);
+  const built = height(); // before the blocks fall: the student keeps the height they built
   for (const b of blocks.splice(Math.max(1, blocks.length - 18))) {
     addDebris(b.mesh.material, b.x, b.i * H + H / 2, b.z, b.w, b.d, rand(-6, 6), rand(-6, 6), 4); scene.remove(b.mesh);
   }
   toast('The tower fell!', { color: '#ff7a8a' });
-  await wait(2300); finish(false);
+  await wait(2300); finish(false, built);
 }
 
 async function celebrate() {
@@ -321,11 +348,11 @@ async function celebrate() {
   await wait(600); finish(true);
 }
 
-function finish(win) {
-  if (height() > best) best = height(); localStorage.setItem(BEST_KEY, best);
+function finish(win, h = height()) {
+  if (h > best) best = h; localStorage.setItem(bestKey, best);
   showResults({
-    title: win ? 'Tower Master!' : 'Tower toppled!', score: score(), stats: quiz.stats, win: win || quiz.stats.correct >= quiz.stats.wrong,
-    lines: [`Tower height: <b>${height()}</b> blocks`, bonus ? `Supply bonus: +${bonus}` : 'No supply bonus', `Best height: <b>${best}</b>`],
+    title: win ? 'Tower Master!' : 'Tower toppled!', score: h + bonus, stats: quiz.stats, win: win || quiz.stats.correct >= quiz.stats.wrong,
+    lines: [`Tower height: <b>${h}</b> blocks`, bonus ? `Supply bonus: +${bonus}` : 'No supply bonus', `Best height: <b>${best}</b>`],
   });
 }
 
@@ -341,11 +368,12 @@ async function supply() {
   toast('SUPPLY DROP!', { color: '#ffd34d' }); sfx('whoosh');
   await wait(1250);
   sfx('land'); fx.burst(g.position, { color: 0xffd34d, count: 40, speed: 6 });
-  const res = await quiz.ask({ title: 'Supply drop', reward: 'Right: pick a power-up + 5 bonus · Wrong: faster blocks' });
+  const res = await quiz.ask({ title: 'Supply drop', reward: 'Right: pick a power-up + 5 bonus · Wrong: ' + byLevel('no power-up', 'faster blocks', 'faster blocks') });
   fx.burst(g.position.clone().setY(g.position.y + 1), { color: res.correct ? 0x5dff8a : 0xff6b6b, count: 50, speed: 8 });
   scene.remove(g); crate = null;
   if (res.correct) { bonus += 5; floatText('+5 BONUS', g.position.clone().setY(g.position.y + 2), '#5dff8a'); await pickPower(); }
-  else { fastLeft = 5; toast('Blocks slide faster!', { color: '#ff9a5c' }); }
+  else if ((fastLeft = byLevel(0, 5, 5))) toast('Blocks slide faster!', { color: '#ff9a5c' });
+  else toast('No power-up this time', { size: 'small' });
   if (quiz.stats.correct + quiz.stats.wrong >= Q_MAX) return celebrate();
   await wait(400); spawn(); phase = 'slide';
 }
@@ -378,7 +406,7 @@ function camera_(dt, t) {
   if (phase === 'intro' || phase === 'loading') {
     const a = t * 0.22; tx = Math.cos(a) * 32; tz = Math.sin(a) * 32; tyy = camTY + 12; ly = camTY + 3;
   } else {
-    const ang = Math.PI / 4 + Math.sin(t * 0.13) * 0.42, D = Math.max(20, 12 / (0.466 * camera.aspect));
+    const ang = Math.PI / 4 + Math.sin(t * 0.13) * 0.42, D = viewDist();
     tx = Math.cos(ang) * D; tz = Math.sin(ang) * D; tyy = camTY + 8 + Math.min(height(), 60) * 0.22; ly = camTY + 1.6;
   }
   const r = phase === 'intro' ? 1.5 : 3.2;
@@ -395,12 +423,13 @@ world.onUpdate((dt, t) => {
   const want = tap || input.pressed('Space'); tap = false;
   if (cur && (phase === 'intro' || phase === 'slide')) {
     const v = phase === 'intro' ? 4 : speedNow();
-    cur.p += cur.dir * v * dt; if (Math.abs(cur.p) > R) { cur.p = Math.sign(cur.p) * R; cur.dir *= -1; }
-    placeCur(HOVER + Math.sin(t * 3) * 0.08);
+    if (cur.swing) { cur.t += Math.min(v * 1.25, 14 * powerSpeed()) / R * dt; cur.p = R * Math.sin(cur.t); } // fastest in the middle, never faster than the top slide speed
+    else { cur.p += cur.dir * v * dt; if (Math.abs(cur.p) > R) { cur.p = Math.sign(cur.p) * R; cur.dir *= -1; } }
+    cur.y = hangY(Math.sin(t * 3) * 0.08); placeCur(cur.y);
     if (phase === 'slide' && want && performance.now() > readyAt) { phase = 'drop'; dropT = 0; sfx('whoosh'); }
   }
   if (cur && phase === 'drop') {
-    dropT += dt; const k = clamp(dropT / 0.12, 0, 1); placeCur(HOVER * (1 - k * k));
+    dropT += dt; const k = clamp(dropT / 0.12, 0, 1); placeCur((cur.swing ? cur.y : HOVER) * (1 - k * k));
     if (k >= 1) land();
   }
   // tower guide plate
@@ -411,6 +440,7 @@ world.onUpdate((dt, t) => {
   refreshBlocks(dt, t); updateDebris(dt); updateClouds(dt); updateCars(dt);
   for (const f of floaters) { const u = f.userData; f.position.y = u.y + Math.sin(t * u.s + u.a) * 0.8; f.rotation.y += dt * 0.3; }
   if (crate) { crate.t += dt; const k = clamp(crate.t / 1.1, 0, 1); crate.g.position.y = lerp(crate.y0, crate.y1, 1 - (1 - k) ** 2); crate.g.rotation.y = Math.sin(t * 2) * 0.3; crate.chute.visible = k < 0.97; crate.chute.scale.setScalar(1 + Math.sin(t * 6) * 0.03); }
+  updateRopes();
   camera_(dt, t);
   skyAt(camTY);
 
@@ -423,7 +453,7 @@ world.onUpdate((dt, t) => {
 
 // ---------- go ----------
 window.DBG = { blocks, debris, world, camera, quiz, get cur() { return cur; }, get phase() { return phase; }, get streak() { return streak; },
-  drop() { tap = true; readyAt = 0; }, perfect() { if (cur) cur.p = 0; }, state: () => ({ phase, height: height(), bonus, slowLeft, fastLeft, autoLeft, secondUsed }) };
+  drop() { tap = true; readyAt = 0; }, perfect() { if (cur) cur.p = 0; }, state: () => ({ phase, height: height(), bonus, slowLeft, fastLeft, autoLeft, chances, best, speed: speedNow(), tol: tolNow() }) };
 world.start();
 await buildTown();
 const first = addBlock(0, 0, 0, BASE, BASE);
@@ -432,8 +462,15 @@ spawn(); phase = 'intro';
 document.querySelector('.rg-loading').remove();
 await showIntro({
   title: 'Sky Stack', tagline: 'Build the tallest tower in the sky. Answer supply drops to power up.', music: 'calm', color: '#4dc3ff',
-  howto: ['Time your tap so each block lands on the tower', 'Overhang gets sliced off: <b>perfect drops</b> keep full size and grow back', 'Every 5 blocks a <b>supply drop</b> asks a question', 'Right: Wide block, Slow-mo or Auto-perfect. Wrong: faster blocks', 'Miss completely and you get ONE second-chance question'],
+  howto: ['Time your tap so each block lands on the tower', 'Overhang gets sliced off: <b>perfect drops</b> keep full size and grow back', 'Every 5 blocks a <b>supply drop</b> asks a question', 'Right: Wide block, Slow-mo or Auto-perfect. Wrong: no power-up', 'Miss completely? A <b>second-chance</b> question can save your tower'],
+  levels: {
+    easy: 'Slow blocks, easier perfect drops, and 2 second chances.',
+    medium: 'The classic tower. A wrong supply answer speeds up 5 blocks. 1 second chance.',
+    hard: 'Faster blocks. From block 10, every 4th block swings on ropes and moves fastest in the middle.',
+  },
   controls: ['<b>Tap / click / Space</b> drop the block', '<b>1-4</b> answer questions'],
 });
+if (getLevel() !== 'medium') bestKey += '.' + getLevel(); // Medium keeps the best height saved before levels existed
+best = +(localStorage.getItem(bestKey) || 0); chances = byLevel(2, 1, 1);
 phase = 'slide'; input.clearPresses(); tap = false; readyAt = performance.now() + 600;
 toast('Tap or Space to drop!', { size: 'small' });

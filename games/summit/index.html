@@ -13,13 +13,18 @@
   #meter .you { position: absolute; left: -9px; width: 22px; height: 22px; left: -4px; margin-bottom: -11px; border-radius: 50%; background: #fff; border: 4px solid #5dff8a; box-shadow: 0 0 10px rgba(0,0,0,.5); box-sizing: border-box; transition: bottom .1s; }
   #meter .top { position: absolute; top: -4px; left: -5px; width: 24px; height: 4px; border-radius: 2px; background: #ffd34d; }
   #hint { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; font-weight: 800; font-size: 14px; opacity: .75; text-shadow: 0 2px 0 rgba(0,0,0,.5); pointer-events: none; }
+  #gust { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 10; display: none; align-items: center; gap: 10px; padding: 8px 18px 8px 12px; border-radius: 99px;
+    background: rgba(16,20,38,.82); border: 2px solid #ffd34d; color: #ffd34d; font-weight: 900; font-size: 20px; white-space: nowrap; pointer-events: none; }
+  #gust.show { display: flex; } #gust.blow { background: #ffd34d; color: #2a1d00; }
+  #gust svg { width: 34px; height: 34px; }
   @media (pointer: coarse) { #hint { display: none; } }
-  @media (max-width: 640px) { #meter { top: 70px; bottom: 200px; right: 8px; } }
+  @media (max-width: 640px) { #gust { bottom: 176px; } #meter { top: 70px; bottom: 200px; right: 8px; } }
 </style>
 </head>
 <body>
 <div class="rg-loading">Loading Summit Scramble…</div>
 <div id="meter"><div class="top"></div><div class="fill"></div><div class="you"></div></div>
+<div id="gust"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg><span></span></div>
 <div id="hint">Q / E or drag: turn camera</div>
 <script type="module" src="game.js"></script>
 </body>

@@ -1,15 +1,16 @@
 // Crystal Keep: 3D tower defense. Earn gold by answering questions, build towers, stop 10 waves of UFOs reaching the crystal.
 import { THREE, createWorld, model, fit, createParticles, damp, clamp, rand, pick, lerp, shake, shakeUpdate, el } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast } from '../../shared/quiz.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createQuiz, showIntro, showResults, hud, toast, byLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 // ---------- Tunables ----------
-const TILE = 2, G = 12, WAVES_N = 10, CRYSTAL_HP = 20;
+const TILE = 2, G = 12, WAVES_N = 10;
+let CRYSTAL_HP = 20;              // this, the cooldown and the start gold are set by applyLevel() after the start card
 const GROUND = 0.4;               // top surface of a grass tile
 const FWD = 0;                    // yaw offset if weapon models face another way than +Z
-const ASK_COOLDOWN = 12;          // seconds between "answer for gold" presses
+let ASK_COOLDOWN = 12;            // seconds between "answer for gold" presses
 const q = new URLSearchParams(location.search);
-const START_GOLD = +(q.get('gold') || 160);
 
 const world = createWorld({ sky: [0x2e2a7a, 0xffb08a], fog: [0xffb08a, 70, 230], shadowSize: 30, exposure: 1.0, fov: 48, bloom: { strength: 0.5, radius: 0.6, threshold: 0.95 } });
 const { scene, camera } = world;
@@ -18,7 +19,7 @@ const quiz = createQuiz(world);
 const $ = id => document.getElementById(id);
 
 // ---------- State ----------
-const S = { gold: START_GOLD, hp: CRYSTAL_HP, wave: 0, kills: 0, speed: 1, freeUpgrades: 0 };
+const S = { gold: 0, hp: CRYSTAL_HP, wave: 0, kills: 0, speed: 1, freeUpgrades: 0 };
 let waveActive = false, over = false, asking = false, askCd = 0, intro = true, started = false;
 let bonusPending = false, spawnQueue = [], spawnT = 0, spawnI = 0, waveClearedHandled = true;
 
@@ -83,7 +84,9 @@ const ENEMY = {
   tank: { name: 'Heavies', m: 'enemy-ufo-b', icon: '', s: 1.6, hp: 240, speed: 1.25, gold: 14, dmg: 3, tint: 0x8fb0ff },
   swarm: { name: 'Swarmers', m: 'enemy-ufo-d', icon: '', s: 0.7, hp: 16, speed: 2.7, gold: 2, dmg: 1, tint: 0xff9be0 },
   boss: { name: 'Mothership', m: 'enemy-ufo-b-weapon', icon: '', s: 2.9, hp: 1800, speed: 0.95, gold: 120, dmg: 10, tint: 0xff5a5a },
+  medic: { name: 'Medics', m: 'enemy-ufo-a', icon: '', s: 1.25, hp: 90, speed: 1.4, gold: 12, dmg: 1, tint: 0x22d877, mix: 0.95 }, // Hard only
 };
+const HEAL = { range: 3 * TILE, rate: 0.06, boss: 0.01 }; // share of full health per second; the Mothership heals slower
 // [type, count, gap seconds]; groups play one after another
 const WAVES = [
   [['grunt', 6, 1.4]],
@@ -97,6 +100,19 @@ const WAVES = [
   [['grunt', 20, 0.6], ['tank', 8, 1.4], ['swarm', 30, 0.25]],
   [['grunt', 10, 0.7], ['tank', 6, 1.5], ['boss', 1, 1], ['swarm', 25, 0.3]],
 ];
+/** Easy / Medium / Hard: one table of values, applied once after the start card. */
+function applyLevel() {
+  CRYSTAL_HP = S.hp = byLevel(30, 20, 12);
+  ASK_COOLDOWN = byLevel(8, 12, 15);
+  S.gold = +(q.get('gold') || byLevel(220, 160, 130));
+  const k = byLevel(0.85, 1, 1.12); for (const T of Object.values(ENEMY)) T.speed *= k;
+  if (byLevel(false, false, true)) { // a Medic flies in the middle of the group it heals
+    WAVES[5] = [['scout', 14, 0.5], ['tank', 2, 2], ['medic', 1, 1.4], ['tank', 3, 2]];
+    WAVES[7] = [['tank', 3, 1.6], ['medic', 1, 1.2], ['tank', 5, 1.6], ['scout', 16, 0.5]];
+    WAVES[8] = [['grunt', 20, 0.6], ['tank', 3, 1.4], ['medic', 1, 1.2], ['tank', 5, 1.4], ['swarm', 15, 0.25], ['medic', 1, 1], ['swarm', 15, 0.25]];
+    WAVES[9] = [['grunt', 10, 0.7], ['tank', 3, 1.5], ['medic', 1, 1.2], ['tank', 3, 1.5], ['boss', 1, 1], ['medic', 1, 1], ['swarm', 25, 0.3]];
+  }
+}
 const waveSummary = w => { const m = {}; for (const [t, n] of WAVES[w]) m[t] = (m[t] || 0) + n; return Object.entries(m).map(([t, n]) => `${ENEMY[t].name || t} x${n}`).join(' '); };
 
 // ---------- Scenery ----------
@@ -115,6 +131,18 @@ const floaters = [];
 
 // ---------- Build the world ----------
 let crystalGroup, shield, portalRing, spawnPos, crystalPos;
+/** Merge still models into one mesh per material: far fewer draw calls. (Same idea as bake() in party/boards.js.) */
+function bake(group) {
+  group.updateMatrixWorld(true);
+  const buckets = new Map();
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld), key = o.material.uuid + Object.keys(g.attributes).sort() + !!g.index;
+    if (!buckets.has(key)) buckets.set(key, { m: o.material, gs: [] });
+    buckets.get(key).gs.push(g);
+  });
+  for (const { m, gs } of buckets.values()) { const mesh = new THREE.Mesh(mergeGeometries(gs), m); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh); }
+}
 async function buildWorld() {
   await load('tower-defense-kit', ['tile', 'tile-dirt', 'tile-tree', 'tile-rock', 'tile-crystal', 'spawn-round', 'selection-a', 'selection-b', 'detail-crystal-large', 'detail-crystal',
     'enemy-ufo-a', 'enemy-ufo-b', 'enemy-ufo-c', 'enemy-ufo-d', 'enemy-ufo-b-weapon', 'weapon-turret', 'weapon-catapult', 'weapon-ballista', 'tower-round-crystals',
@@ -122,13 +150,14 @@ async function buildWorld() {
   const NAT = ['tree_default', 'tree_oak', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_detailed', 'tree_fat', 'rock_largeA', 'rock_largeC', 'plant_bushLarge'];
   await load('nature-kit', NAT);
 
+  const still = new THREE.Group(); // everything that never moves, merged below
   for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
     const k = key(c, r), p = cellPos(c, r), isPath = pathCells.has(k), last = c === WP[WP.length - 1][0] && r === WP[WP.length - 1][1];
     let name = isPath ? 'tile-dirt' : DECO[k] === 'tree' ? 'tile-tree' : DECO[k] === 'rock' ? 'tile-rock' : 'tile';
     if (last) name = 'tile-crystal';
     const t = place(name, TILE); t.position.copy(p);
     if (DECO[k]) t.rotation.y = Math.floor(rand(0, 4)) * Math.PI / 2;
-    scene.add(t);
+    still.add(t);
     if (!isPath && !DECO[k]) sites.set(k, { c, r, tower: null });
   }
   // outer ring of scenery
@@ -138,8 +167,9 @@ async function buildWorld() {
     const x = rand(-60, 60), z = rand(-55, 65);
     if (Math.abs(x) < 15.5 && Math.abs(z) < 15.5) continue;
     const i = Math.floor(rand(0, NAT.length)), rock = NAT[i].startsWith('rock') || NAT[i].startsWith('plant');
-    const o = fit(protos[i].clone(), rock ? rand(1.5, 3.5) : rand(4, 9)); o.position.set(x, 0, z); o.rotation.y = rand(0, 6.28); scene.add(o); n++;
+    const o = fit(protos[i].clone(), rock ? rand(1.5, 3.5) : rand(4, 9)); o.position.set(x, 0, z); o.rotation.y = rand(0, 6.28); still.add(o); n++;
   }
+  bake(still);
   // spawn portal
   spawnPos = cellPos(WP[0][0], WP[0][1], GROUND - 0.2);
   const sp = place('spawn-round', TILE, spawnPos.x, 0.2, spawnPos.z); scene.add(sp);
@@ -164,8 +194,10 @@ async function buildWorld() {
 // ---------- Camera (orbit / pan / zoom) ----------
 const cam = { tx: 0, tz: 0, yaw: 0.0, pitch: 0.95, dist: 30, X: 0, Z: 0, Yaw: 0, Pitch: 0.95, Dist: 34 };
 const camTarget = new THREE.Vector3();
+/** Start distance: 30, or farther on a tall phone screen so the whole board shows. */
+const fitDist = () => Math.max(30, 8 + 13 / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
 function updateCamera(dt) {
-  cam.pitch = clamp(cam.pitch, 0.4, 1.4); cam.dist = clamp(cam.dist, 11, 46);
+  cam.pitch = clamp(cam.pitch, 0.4, 1.4); cam.dist = clamp(cam.dist, 11, Math.max(46, fitDist()));
   cam.tx = clamp(cam.tx, -13, 13); cam.tz = clamp(cam.tz, -13, 13);
   const r = 1 - Math.exp(-9 * dt);
   cam.X += (cam.tx - cam.X) * r; cam.Z += (cam.tz - cam.Z) * r; cam.Yaw += (cam.yaw - cam.Yaw) * r; cam.Pitch += (cam.pitch - cam.Pitch) * r; cam.Dist += (cam.dist - cam.Dist) * r;
@@ -364,8 +396,8 @@ const barGeoBg = new THREE.PlaneGeometry(1, 0.16), barGeoFill = new THREE.PlaneG
 const barMats = { bg: new THREE.MeshBasicMaterial({ color: 0x111418, depthTest: false, transparent: true, opacity: 0.85 }), hi: new THREE.MeshBasicMaterial({ color: 0x55ee77, depthTest: false }), mid: new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }), lo: new THREE.MeshBasicMaterial({ color: 0xff4d5a, depthTest: false }) };
 const iceGeo = new THREE.SphereGeometry(0.62, 14, 10), iceMat = new THREE.MeshBasicMaterial({ color: 0x8be8ff, transparent: true, opacity: 0.3, depthWrite: false });
 function spawnEnemy(type) {
-  const T = ENEMY[type], hpMul = 1 + 0.14 * (S.wave - 1);
-  const g = new THREE.Group(), body = new THREE.Group(), m = T.tint ? tinted(T.m, T.tint, 0.5) : P[T.m].clone();
+  const T = ENEMY[type], hpMul = byLevel(0.8, 1, 1.1) + byLevel(0.1, 0.14, 0.17) * (S.wave - 1);
+  const g = new THREE.Group(), body = new THREE.Group(), m = T.tint ? tinted(T.m, T.tint, T.mix ?? 0.5) : P[T.m].clone();
   m.scale.setScalar(T.s * 1.05); body.add(m); g.add(body);
   const hover = 0.55 + T.s * 0.55;
   const bar = new THREE.Group(), w = 0.9 * Math.max(T.s, 1) * (type === 'boss' ? 0.9 : 1);
@@ -374,6 +406,7 @@ function spawnEnemy(type) {
   bar.add(bg, fill); bar.position.y = hover + T.s * 0.9 + 0.3; bar.visible = type === 'boss'; g.add(bar);
   const ice = new THREE.Mesh(iceGeo, iceMat); ice.scale.setScalar(T.s * 1.1); ice.position.y = 0.1; ice.visible = false; body.add(ice);
   const e = { type, T, g, body, bar, fill, ice, w, hp: T.hp * (type === 'boss' ? hpMul * 0.85 : hpMul), max: 0, dist: 0, pos: new THREE.Vector3(), slowF: 1, slowT: 0, hover, phase: rand(0, 6.28), dead: false, pop: 0, born: 0, bossBar: type === 'boss' };
+  if (type === 'medic') addMedicSign(e);
   e.max = e.hp; posAt(0, e.pos); g.position.copy(e.pos); g.scale.setScalar(0.01);
   scene.add(g); enemies.push(e);
   fx.burst(e.pos.clone().setY(1.4), { color: 0xc77dff, count: 14, speed: 3, size: 0.9, life: 0.5, gravity: 0 });
@@ -381,10 +414,33 @@ function spawnEnemy(type) {
 const tgtPos = (e, out = new THREE.Vector3()) => out.copy(e.pos).setY(GROUND + e.hover * 0.6 + 0.3);
 function damage(e, dmg, fromColor = 0xffe9a8) {
   if (e.dead) return;
-  e.hp -= dmg; e.pop = 1;
-  const f = clamp(e.hp / e.max, 0, 1); e.fill.scale.x = Math.max(0.001, e.w * f); e.fill.material = f > 0.5 ? barMats.hi : f > 0.25 ? barMats.mid : barMats.lo; e.bar.visible = true;
+  e.hp -= dmg; e.pop = 1; showHealth(e);
   fx.burst(tgtPos(e), { color: fromColor, count: 6, speed: 4, size: 0.7, life: 0.35 });
   if (e.hp <= 0) kill(e);
+}
+function showHealth(e) {
+  const f = clamp(e.hp / e.max, 0, 1); e.fill.scale.x = Math.max(0.001, e.w * f); e.fill.material = f > 0.5 ? barMats.hi : f > 0.25 ? barMats.mid : barMats.lo; e.bar.visible = true;
+}
+// ---------- Medic UFO (Hard) ----------
+const signMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), signBack = new THREE.MeshBasicMaterial({ color: 0x0f8f50, toneMapped: false });
+const zoneMat = new THREE.MeshBasicMaterial({ color: 0x5dff9a, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }), edgeMat = new THREE.MeshBasicMaterial({ color: 0x5dff9a, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide });
+const zoneGeo = new THREE.CircleGeometry(HEAL.range, 48).rotateX(-Math.PI / 2), edgeGeo = new THREE.RingGeometry(HEAL.range - 0.12, HEAL.range, 64).rotateX(-Math.PI / 2);
+/** White cross over the UFO, and a green circle on the ground that shows how far it heals. */
+function addMedicSign(e) {
+  const sign = new THREE.Group(), disc = new THREE.Mesh(new THREE.CircleGeometry(0.52, 28), signBack);
+  sign.add(disc);
+  for (const [w, h] of [[0.68, 0.22], [0.22, 0.68]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), signMat); m.position.z = 0.02; sign.add(m); }
+  sign.position.y = e.bar.position.y + 0.75; e.g.add(sign); e.sign = sign;
+  const zone = new THREE.Group(); zone.add(new THREE.Mesh(zoneGeo, zoneMat), new THREE.Mesh(edgeGeo, edgeMat)); zone.position.y = GROUND + 0.05; e.g.add(zone); e.zone = zone;
+}
+/** Heals every other hurt UFO in the circle. Two Medics near one UFO do not add up. */
+function healAll(dt) {
+  const medics = enemies.filter(e => e.type === 'medic'); if (!medics.length) return;
+  for (const e of enemies) {
+    if (e.hp >= e.max || !medics.some(m => m !== e && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) <= HEAL.range)) continue;
+    e.hp = Math.min(e.max, e.hp + e.max * (e.type === 'boss' ? HEAL.boss : HEAL.rate) * dt); showHealth(e);
+    if (Math.random() < dt * 6) fx.burst(tgtPos(e), { color: 0x5dff9a, count: 2, speed: 1.2, size: 0.8, life: 0.6, gravity: -3 });
+  }
 }
 function kill(e) {
   e.dead = true; S.kills++;
@@ -469,7 +525,8 @@ function updateTowers(dt, time) {
     let best = null, bv = -1;
     for (const e of enemies) {
       if (Math.hypot(e.pos.x - wp.x, e.pos.z - wp.z) > st.range) continue;
-      const v = d.target === 'strong' ? e.hp : e.dist; if (v > bv) { bv = v; best = e; }
+      const v = d.target === 'strong' ? (e.type === 'medic' ? Infinity : e.hp) : e.dist; // a Ballista picks Medics first
+      if (v > bv) { bv = v; best = e; }
     }
     t.target = best;
     if (t.type === 'frost') {
@@ -495,6 +552,7 @@ function startWave() {
   select(null); sfx('whoosh');
   toast(S.wave === WAVES_N ? 'FINAL WAVE!' : `WAVE ${S.wave}`, { color: S.wave === WAVES_N ? '#ff5a5a' : '#ffffff' });
   if (S.wave === WAVES_N) { setTimeout(() => toast('Boss incoming!', { size: 'big', color: '#ff9a9a' }), 1300); }
+  if (WAVES[S.wave - 1].some(([type]) => type === 'medic')) setTimeout(() => { toast('Medic UFO: it heals others!', { size: 'small', ms: 2200 }); }, S.wave === WAVES_N ? 2700 : 1300);
   hint();
 }
 async function waveCleared() {
@@ -524,7 +582,7 @@ async function askForGold(auto) {
   if (!auto) askCd = ASK_COOLDOWN;
   panelKey = '';
 }
-const goldFor = streak => 35 + Math.min(streak, 8) * 6;
+const goldFor = streak => byLevel(45, 35, 30) + Math.min(streak, 8) * byLevel(6, 6, 8);
 function toggleSpeed() { S.speed = S.speed === 1 ? 2 : 1; sfx('click'); }
 
 // ---------- Crystal damage / end ----------
@@ -603,10 +661,11 @@ world.onUpdate((rdt, time) => {
     e.body.rotation.y += dt * (e.type === 'boss' ? 0.8 : 1.6);
     e.body.rotation.z = Math.sin(time * 2 + e.phase) * 0.07;
     e.bar.quaternion.copy(camera.quaternion);
+    if (e.sign) { e.sign.quaternion.copy(camera.quaternion); e.zone.scale.setScalar((1 + Math.sin(time * 3) * 0.02) / e.g.scale.x); } // the circle keeps its true size when the UFO pops
     if (e.slowT > 0 && Math.random() < dt * 8) fx.burst(tgtPos(e), { color: 0x9fefff, count: 1, speed: 1, size: 0.6, life: 0.5, gravity: -1 });
     if (e.type === 'boss' && Math.random() < dt * 10) fx.burst(tgtPos(e).setY(GROUND + 0.8), { color: 0xff7a5a, count: 1, speed: 1.5, size: 1, life: 0.5, gravity: -2 });
   }
-  updateTowers(dt, time); updateProjs(dt);
+  healAll(dt); updateTowers(dt, time); updateProjs(dt);
   for (let i = blasts.length - 1; i >= 0; i--) {
     const b = blasts[i]; b.t += dt * 3.2; b.m.scale.setScalar(Math.max(0.2, b.r * Math.min(1, b.t * 1.4))); b.m.material.opacity = 0.55 * (1 - b.t);
     if (b.t >= 1) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); }
@@ -640,7 +699,13 @@ world.start();
 await showIntro({
   title: 'Crystal Keep', tagline: 'Alien UFOs are coming for the crystal. Answer questions to fund your towers!', music: 'battle', color: '#46e0ff',
   howto: ['Press <b>Answer for gold</b> (or Q): right answers pay out, streaks pay more', 'Click a green tile to build: Pulse Turret, Boulder Lobber, Frost Spire, Bolt Ballista', 'Click a tower to upgrade or sell it', 'Between waves a bonus question gives gold <b>and a free upgrade</b>', 'Survive all ' + WAVES_N + ' waves. Beat the boss!'],
+  levels: {
+    easy: 'More gold, a stronger crystal, and slower, weaker UFOs.',
+    medium: 'The classic battle for the crystal.',
+    hard: 'Less gold and tougher UFOs. Green Medic UFOs heal others near them. A Bolt Ballista aims at Medics first.',
+  },
   controls: ['<b>Drag</b> orbit · <b>right-drag / WASD</b> pan', '<b>Wheel / pinch</b> zoom', '<b>Space</b> start wave · <b>X</b> speed', '<b>Q</b> answer for gold · <b>1-4</b> build · <b>U</b> upgrade'],
 });
-intro = false; started = true; cam.Yaw = Math.atan2(Math.sin(cam.Yaw), Math.cos(cam.Yaw)); cam.yaw = 0; cam.tx = 0; cam.tz = 0;
+applyLevel();
+intro = false; started = true; cam.Yaw = Math.atan2(Math.sin(cam.Yaw), Math.cos(cam.Yaw)); cam.yaw = 0; cam.tx = 0; cam.tz = 0; cam.dist = fitDist();
 hint();

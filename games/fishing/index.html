@@ -21,7 +21,7 @@
   #tneedle { position: absolute; top: -4px; bottom: -4px; width: 8px; margin-left: -4px; background: #fff; border-radius: 4px; box-shadow: 0 0 10px #fff, 0 0 0 2px rgba(0,0,0,.5); }
   #dbar { position: relative; height: 18px; margin-top: 10px; border-radius: 12px; background: rgba(10,14,30,.7); border: 2px solid rgba(255,255,255,.35); }
   #dfill { height: 100%; width: 0; border-radius: 10px; background: linear-gradient(90deg, #ffd24d, #7dffb0); }
-  #dbar .q { position: absolute; top: -22px; transform: translateX(-50%); font-size: 18px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.6)); }
+  #dbar .q { position: absolute; top: -4px; transform: translateX(-50%); font-size: 16px; filter: drop-shadow(0 2px 0 rgba(0,0,0,.6)); }
   #dbar .q.done { opacity: .25; }
   #strain { height: 6px; margin: 8px 30px 0; border-radius: 4px; background: rgba(10,14,30,.6); overflow: hidden; opacity: 0; transition: opacity .2s; }
   #strain i { display: block; height: 100%; width: 0; background: #ff5a4a; }
@@ -36,18 +36,25 @@
   #card .meta small { display: block; font-size: 11px; opacity: .65; letter-spacing: .1em; text-transform: uppercase; }
   #card .new { display: inline-block; margin-top: 10px; padding: 3px 12px; border-radius: 99px; background: #ff4d6d; font-weight: 900; font-size: 13px; letter-spacing: .1em; }
   #card .go { margin-top: 12px; font-size: 13px; opacity: .65; font-weight: 700; }
-  #jbtn { position: fixed; top: 14px; right: 170px; z-index: 30; width: auto; padding: 0 14px; font-size: 16px; font-weight: 800; gap: 6px; }
+  #jbtn { position: fixed; top: 14px; right: 222px; z-index: 30; width: auto; padding: 0 14px; font-size: 16px; font-weight: 800; gap: 6px; }
   #journal { position: fixed; inset: 0; z-index: 45; display: none; place-items: center; background: rgba(6,10,24,.78); backdrop-filter: blur(4px); padding: 14px; }
   #journal.show { display: grid; animation: rg-fade .2s; }
   #journal .panel { width: min(980px, 96vw); max-height: 92vh; overflow: auto; padding: 22px; border-radius: 28px; background: linear-gradient(160deg, rgba(28,50,74,.97), rgba(14,24,44,.98)); border: 2px solid rgba(255,255,255,.18); }
   #journal h2 { margin: 0 0 4px; font-size: 28px; } #journal .sub { opacity: .7; font-weight: 700; margin-bottom: 14px; }
-  #jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  #jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; }
   .jc { border-radius: 18px; padding: 12px; text-align: center; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.1); }
   .jc .sw { height: 64px; border-radius: 12px; display: grid; place-items: center; font-size: 38px; margin-bottom: 8px; }
   .jc.unk .sw { background: #1b2740 !important; filter: grayscale(1) brightness(.4); } .jc b { display: block; font-size: 16px; } .jc .rr { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
   .jc .ss { font-size: 13px; opacity: .8; margin-top: 4px; font-weight: 700; }
   #jclose { margin-top: 16px; }
-  @media (max-width: 700px) { #card { right: 50%; transform: translate(50%, -50%); top: 38%; } #jbtn { right: 160px; } }
+  @media (max-width: 700px) { #card { right: 50%; transform: translate(50%, -50%); top: 38%; }
+    /* the joystick and the CAST / REEL button own the bottom 154px */
+    #jbtn { top: 102px; right: auto; left: 14px; }
+    #hint { bottom: 168px; width: max-content; max-width: 94vw; white-space: normal; text-align: center; }
+    #power { bottom: 226px; } #fight { bottom: 226px; }
+    body.fighting .joy { display: none; }
+    #journal .panel { width: 100%; padding: 16px 14px; } #journal .sub { margin-bottom: 10px; } #jgrid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .jc { padding: 6px 4px; border-radius: 12px; } .jc .sw { height: 32px; font-size: 22px; margin-bottom: 4px; border-radius: 8px; } .jc b { font-size: 13px; line-height: 1.15; } .jc .rr { font-size: 10px; letter-spacing: .02em; } .jc .ss { font-size: 11px; margin-top: 2px; } }
 </style>
 </head>
 <body>

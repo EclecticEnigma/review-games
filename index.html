@@ -13,9 +13,9 @@
   h1 { margin: 0; font-size: clamp(34px, 6vh, 60px); font-weight: 900; letter-spacing: -.03em; line-height: .95; }
   h1 span { color: #ffb020; }
   .sub { opacity: .75; font-size: 18px; margin-top: 8px; }
-  .setbox { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .setbox select { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; max-width: 280px; }
-  .setbox a { color: #ffd166; font-weight: 800; text-decoration: none; }
+  .setbox { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 8px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .setbox select { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; min-height: 44px; border-radius: 10px; border: 0; max-width: 280px; }
+  .setbox a { color: #ffd166; font-weight: 800; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; }
   /* One screen, no scroll: 4 x 3 on a projector, 2 columns on phones (only phones may scroll). */
   .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: clamp(10px, 1.6vh, 18px); }
   .card.wide { grid-column: span 2; }
@@ -30,11 +30,12 @@
   .card .txt { position: absolute; left: 18px; right: 18px; bottom: 16px; }
   .card h2 { margin: 0; font-size: clamp(20px, 3vh, 28px); font-weight: 900; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
   .card p { margin: 4px 0 0; font-size: clamp(13px, 1.8vh, 15px); opacity: .9; line-height: 1.35; }
-  .joinbox input { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; width: 8em; }
+  .joinbox input { font: inherit; font-weight: 800; font-size: 16px; padding: 8px 10px; min-height: 44px; border-radius: 10px; border: 0; width: 8em; }
   .joinbox #jcode { width: 5.5em; text-transform: uppercase; letter-spacing: .1em; text-align: center; }
-  .joinbox button { font: inherit; font-weight: 900; font-size: 16px; padding: 8px 16px; border-radius: 10px; border: 0; background: #ffb020; cursor: pointer; }
+  .joinbox button { font: inherit; font-weight: 900; font-size: 16px; padding: 8px 16px; min-height: 44px; border-radius: 10px; border: 0; background: #ffb020; color: #1d1300; cursor: pointer; }
   #jerr { color: #ff9a9a; font-weight: 700; flex-basis: 100%; }
   #jerr:empty { display: none; }
+  @media (max-width: 640px) { .card p { display: none; } .card .tag { top: 12px; left: 12px; right: 12px; width: fit-content; font-size: 11px; } }
   footer { margin-top: clamp(6px, 1vh, 12px); opacity: .55; font-size: 13px; }
 </style>
 </head>
@@ -58,7 +59,7 @@ jc.oninput = () => { jc.value = jc.value.toUpperCase().replace(/[^A-Z2-9]/g, '')
 document.getElementById('join').onsubmit = async e => { e.preventDefault(); je.textContent = ''; try { await joinRoom(jc.value, jn.value); } catch (err) { je.textContent = err.message; } };
 const GAMES = [
   ['party', 'Gem Party', 'Board Game · 2-4 players', 'Roll the dice, answer to power up, play 13 minigames, and grab the most gems. 6 boards. Upload your own review material.', '#ff4fd8,#5b2a86', 'wide'],
-  ['kart', 'Turbo Track', 'Racing', 'Race 3 laps. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
+  ['kart', 'Turbo Track', 'Racing', 'Race for first place. Hit ? boxes and answer to win turbos, shields and stars.', '#ff7a18,#af002d'],
   ['summit', 'Summit Scramble', 'Platformer', 'Jump your way up a floating mountain. Checkpoints ask, right answers give powers.', '#43cea2,#185a9d'],
   ['defense', 'Crystal Keep', 'Tower Defense', 'Answer for gold, build towers, stop the UFO waves.', '#8e2de2,#4a00e0'],
   ['space', 'Star Blaster', 'Space Shooter', 'Blast the asteroid with the right answer. Power up and beat the boss.', '#0f0c29,#6a3093'],

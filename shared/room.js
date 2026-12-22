@@ -75,7 +75,8 @@ export function gameUrl(game, code) {
 }
 
 /** Host only: everyone's intro closes and the game starts. */
-export async function startRoom() { if (room.active && room.host) await room.net.update(`${room.base}/meta`, { status: 'playing', start: Date.now() }); }
+// extra (the level) goes first: the ?net=local demo writes keys one at a time, and status is what starts the game.
+export async function startRoom(extra = {}) { if (room.active && room.host) await room.net.update(`${room.base}/meta`, { ...extra, status: 'playing', start: Date.now() }); }
 
 // Throttled writes to my player node (scores change every frame in some games).
 let pend = null, timer = 0;

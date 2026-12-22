@@ -1,8 +1,10 @@
 // Sky Rings: 3D arcade flight over a sunset archipelago. Answer questions by flying through the right glowing ring.
-import { THREE, createWorld, model, fit, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
+import { THREE, createWorld, model, preload, CALM, fit, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride, byLevel } from '../../shared/quiz.js';
 import { sfx, music } from '../../shared/audio.js';
 
+// What the picked level changes. Set after the start screen.
+let DIFF = { base: 52, gain: 0.6, ring: 11, shrink: 0.12, edge: 1.6, assist: 1.1, hearts: 3, drift: 0 };
 const Q_TOTAL = clamp(+(new URLSearchParams(location.search).get('q') || 15), 1, 15);
 const world = createWorld({ sky: [0x1f2a78, 0xff9a66], fog: [0xff9f78, 220, 1100], far: 2400, shadowSize: 45, exposure: 0.85, bloom: { strength: 0.35, radius: 0.5, threshold: 1.2 } }); // threshold above the white plane so only rings/sun glow
 const { scene, camera } = world;
@@ -207,14 +209,15 @@ async function dress(I) {
     ships.push({ g: s, ph: rand(0, 6), baseY: 0 });
   }
 }
+const SHIP_NAMES = ['ship-pirate-large', 'ship-small', 'ship-medium', 'ship-pirate-small', 'boat-row-small'];
 async function buildProps() {
+  await preload([...[...PALMS, ...ROCKS, ...BUSH].map(n => ['nature-kit', n]), ...['tower-complete-large', 'flag-pirate-high', 'crate', 'barrel', 'chest', 'structure-platform-dock', 'ship-pirate-medium', ...SHIP_NAMES].map(n => ['pirate-kit', n])]); // all at once, not one after another
   for (const I of islands) await dress(I);
   // ships on open water
-  const shipNames = ['ship-pirate-large', 'ship-small', 'ship-medium', 'ship-pirate-small', 'boat-row-small'];
   for (let i = 0, tries = 0; i < (LOW ? 6 : 12) && tries < 80; tries++) {
     const u = rand(0.05, 0.98), p = at(u), r = rightOf(tanAt(u)), lat = (Math.random() < 0.5 ? -1 : 1) * rand(70, 420), x = p.x + r.x * lat, z = p.z + r.z * lat;
     if (heightAt(x, z) > -3.5 && placed.some(I => Math.hypot(I.x - x, I.z - z) < I.R * 1.7)) continue;
-    const s = fit(await model('pirate-kit', pick(shipNames)), rand(18, 28), 'max'); s.position.set(x, 0, z); s.rotation.y = rand(0, 6.28); scene.add(s);
+    const s = fit(await model('pirate-kit', pick(SHIP_NAMES)), rand(18, 28), 'max'); s.position.set(x, 0, z); s.rotation.y = rand(0, 6.28); scene.add(s);
     ships.push({ g: s, ph: rand(0, 6), baseY: 0, drift: rand(-1, 1) }); i++;
   }
   for (const I of islands) { I.grp.updateMatrixWorld(true); I.grp.traverse(o => { o.matrixAutoUpdate = false; }); }
@@ -304,7 +307,7 @@ const trails = [makeTrail(), makeTrail()];
 const NW = LOW ? 28 : 60, windGeo = new THREE.BufferGeometry(), windPos = new Float32Array(NW * 6), wl = [];
 windGeo.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
 const windMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-const windLines = new THREE.LineSegments(windGeo, windMat); windLines.frustumCulled = false; scene.add(windLines);
+const windLines = new THREE.LineSegments(windGeo, windMat); windLines.frustumCulled = false; windLines.visible = !CALM; scene.add(windLines);
 const respawnWind = (w, far) => { const a = rand(0, 6.28), r = rand(8, 34); w.x = Math.cos(a) * r; w.y = Math.sin(a) * r; w.z = far ? rand(45, 80) : rand(-45, 80); };
 for (let i = 0; i < NW; i++) { const w = {}; respawnWind(w, false); wl.push(w); }
 
@@ -341,15 +344,22 @@ function makeQRing(C, slot, text, ci, R) {
   const c = C.pos.clone().addScaledVector(right, slot[0] * sp).addScaledVector(UP, slot[1] * sp);
   c.y = Math.max(c.y, 34 + R); g.position.copy(c); g.lookAt(c.clone().add(C.t)); g.scale.setScalar(0.01); scene.add(g);
   const label = textPlane(text, 18, { border: CCOL[ci], font: 'bold 64px system-ui' }); label.material.fog = false; label.material.depthTest = false; label.renderOrder = 10; scene.add(label);
-  const o = { c, n: C.t.clone(), r: R, mesh: g, tor, glow, disc, label, used: false, kind: 'q', C, text, ci, base: col, pop: 0 };
+  let rail = null;
+  if (DIFF.drift) { // Hard: a glowing rail with end stops shows how far the ring slides
+    rail = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false, fog: false, toneMapped: false }), reach = DIFF.drift + R;
+    rail.add(new THREE.Mesh(new THREE.BoxGeometry(reach * 2, 0.55, 0.55), m));
+    for (const s of [-1, 1]) { const stop = new THREE.Mesh(new THREE.BoxGeometry(1, 4, 1), m); stop.position.x = s * reach; rail.add(stop); }
+    rail.position.copy(c).addScaledVector(C.t, 1.5); rail.lookAt(rail.position.clone().add(C.t)); scene.add(rail);
+  }
+  const o = { home: c.clone(), right, rail, c, n: C.t.clone(), r: R, mesh: g, tor, glow, disc, label, used: false, kind: 'q', C, text, ci, base: col, pop: 0 };
   rings.push(o); return o;
 }
 
 function activate(C) {
   C.active = true; C.q = quiz.next();
-  const n = clamp(C.q.choices.length, 2, 4), slots = shuffle([...LAYOUT[n]]), R = 11 - C.k * 0.12;
+  const n = clamp(C.q.choices.length, 2, 4), slots = shuffle([...LAYOUT[n]]), R = DIFF.ring - C.k * DIFF.shrink;
   C.rings = C.q.choices.map((txt, i) => { const o = makeQRing(C, slots[i], txt, i, R); o.correct = i === C.q.answer; return o; });
-  quiz.prompt(C.q); sfx('power'); toast(`Question ${C.k + 1} of ${Q_TOTAL}`, { size: 'small' });
+  quiz.prompt(C.q, { choices: true, colors: CCOL }); sfx('power'); toast(`Question ${C.k + 1} of ${Q_TOTAL}`, { size: 'small' });
 }
 
 // ---------- State ----------
@@ -363,7 +373,7 @@ function crossed(R, a, b) {
   const d0 = (a.x - R.c.x) * R.n.x + (a.y - R.c.y) * R.n.y + (a.z - R.c.z) * R.n.z, d1 = (b.x - R.c.x) * R.n.x + (b.y - R.c.y) * R.n.y + (b.z - R.c.z) * R.n.z;
   if (d0 * d1 > 0 || d0 === d1) return false;
   const t = d0 / (d0 - d1), hx = a.x + (b.x - a.x) * t - R.c.x, hy = a.y + (b.y - a.y) * t - R.c.y, hz = a.z + (b.z - a.z) * t - R.c.z;
-  return Math.hypot(hx, hy, hz) < R.r + 1.6;
+  return Math.hypot(hx, hy, hz) < R.r + DIFF.edge;
 }
 const addScore = n => { P.score += Math.round(n); };
 
@@ -402,7 +412,7 @@ function hurt(water) {
   sfx(water ? 'splash' : 'hit'); $('flash').style.opacity = 1; setTimeout(() => $('flash').style.opacity = 0, 160);
   fx.burst(P.pos, water ? { color: 0xbfeaff, count: 80, speed: 16, size: 1.2, life: 1, gravity: 14 } : { color: 0xffd8a0, count: 60, speed: 14, size: 1.0, life: 0.9, gravity: 10 });
   if (P.mult > 1) P.mult = 1;
-  if (P.hearts <= 0) { P.hearts = 3; addScore(-500); P.boost = 50; toast('Crash landing! Hearts refilled', { size: 'small', color: '#ff7b7b' }); } else toast(water ? 'SPLASH!' : 'BUMP!', { size: 'small', color: '#ffb36b' });
+  if (P.hearts <= 0) { P.hearts = DIFF.hearts; addScore(-500); P.boost = 50; toast('Crash landing! Hearts refilled', { size: 'small', color: '#ff7b7b' }); } else toast(water ? 'SPLASH!' : 'BUMP!', { size: 'small', color: '#ffb36b' });
 }
 
 function fireworks(dt) {
@@ -416,8 +426,8 @@ function fireworks(dt) {
 const arrowEl = $('arrow'), wpEl = $('wp'), boostEl = $('boost');
 function updateHud() {
   hud('score', `Score ${P.score.toLocaleString()}`);
-  hud('mult', `Multiplier x${P.mult} <small style="opacity:.7;font-size:14px">multiplier</small>`);
-  hud('hearts', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.hearts)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, 3 - Math.max(0, P.hearts))));
+  hud('mult', `Multiplier x${P.mult}`);
+  hud('hearts', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.hearts)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, DIFF.hearts - Math.max(0, P.hearts))));
   hud('q', `Question ${Math.min(kCur + (clusters[kCur]?.active ? 1 : 0), Q_TOTAL)} / ${Q_TOTAL}`);
   hud('alt', `Altitude ${Math.max(0, Math.round(P.pos.y))} m`);
   $('boostfill').style.width = P.boost + '%'; boostEl.classList.toggle('on', P.boosting); boostEl.classList.toggle('low', P.lock);
@@ -484,7 +494,7 @@ world.onUpdate((dt, t) => {
   const target = mode === 'finale' ? finRing?.c : clusters[kCur]?.pos;
   if (target && mode !== 'win' && Math.abs(ax) < 0.1) { // gentle assist when flying away from the goal
     let d = Math.atan2(target.x - P.pos.x, target.z - P.pos.z) - P.h; d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (Math.abs(d) > 1.1) P.h += clamp(d, -1, 1) * 0.55 * dt;
+    if (Math.abs(d) > DIFF.assist) P.h += clamp(d, -1, 1) * 0.55 * dt;
   }
   P.bank = damp(P.bank, ax, 4.5, dt);
   P.h -= P.bank * 1.25 * dt;
@@ -495,7 +505,7 @@ world.onUpdate((dt, t) => {
   P.boosting = wantBoost && !P.lock && P.boost > 0;
   if (P.boosting) { P.boost = Math.max(0, P.boost - 32 * dt); if (!wasBoost) { sfx('boost'); P.fov = Math.max(P.fov, 7); } } else P.boost = Math.min(100, P.boost + (mode === 'play' ? 3.5 : 12) * dt);
   wasBoost = P.boosting;
-  const base = 52 + Math.min(kCur, 14) * 0.6;
+  const base = DIFF.base + Math.min(kCur, 14) * DIFF.gain;
   P.speed = damp(P.speed, base + (P.boosting ? 40 : 0) - P.pitch * 16, 2.2, dt);
   fwd.set(Math.sin(P.h) * Math.cos(P.pitch), Math.sin(P.pitch), Math.cos(P.h) * Math.cos(P.pitch));
   P.pos.addScaledVector(fwd, P.speed * dt); totalFlown += P.speed * dt;
@@ -526,6 +536,7 @@ world.onUpdate((dt, t) => {
   if (mode === 'play' && C) {
     if (!C.active && P.pos.distanceTo(C.pos) < 560) activate(C);
     if (C.active) {
+      if (DIFF.drift) for (const R of C.rings) R.mesh.position.copy(R.c.copy(R.home).addScaledVector(R.right, Math.sin(t * 0.9) * DIFF.drift));
       let hit = null; for (const R of C.rings) if (!R.used && crossed(R, P.prev, P.pos)) { hit = R; break; }
       if (hit) resolve(C, hit);
       else if (tmp.copy(P.pos).sub(C.pos).dot(C.t) > 35) resolve(C, null);
@@ -548,7 +559,7 @@ world.onUpdate((dt, t) => {
       R.pop = Math.min(1, R.pop + dt * 1.6); const e = 1 - Math.pow(1 - R.pop, 3) * Math.cos(R.pop * 6) * 0.6;
       const fade = Cc.done && !R.correct ? clamp(1 - (Cc.age - 1) / 1.5, 0, 1) : Cc.done ? clamp(1 - (Cc.age - 3) / 1.5, 0, 1) : 1;
       R.mesh.scale.setScalar(Math.max(0.001, e * fade * (R.correct && Cc.done ? 1 + Math.sin(t * 10) * 0.05 : 1)));
-      R.mesh.visible = R.label.visible = fade > 0.01;
+      R.mesh.visible = R.label.visible = fade > 0.01; if (R.rail) R.rail.visible = !Cc.done;
       const dist = camera.position.distanceTo(R.c), s = clamp(dist / 130, 1, 3.4);
       R.label.quaternion.copy(camera.quaternion); R.label.scale.setScalar(s * e * fade + 0.001);
       R.label.position.copy(R.c).y += R.r + 2.5 + 4.6 * s;
@@ -596,7 +607,7 @@ function finishRound() {
 
 // ---------- Boot ----------
 window.DBG = {
-  P, clusters, rings, goldRings, islands, curve, world, quiz, planeG,
+  get DIFF() { return DIFF; }, P, clusters, rings, goldRings, islands, curve, world, quiz, planeG,
   get mode() { return mode; }, set mode(v) { mode = v; },
   tp(u) { const p = at(u), t = tanAt(u); P.pos.copy(p); P.prev.copy(p); P.h = Math.atan2(t.x, t.z); camera.position.copy(p).addScaledVector(t, -14); camFwd.copy(t); },
   skipTo(k) { kCur = k; DBG.tp(clusterU(k) - 0.05); },
@@ -609,9 +620,19 @@ world.start();
 const picked = await showIntro({
   pickers: [{ game: 'sky', slot: 'paint', label: 'Choose your plane', options: PAINTS.map(([id, name, a, b]) => ({ id, name, color: `linear-gradient(135deg, ${hex(a)} 50%, ${hex(b)} 50%)` })) }],
   title: 'Sky Rings', tagline: 'Fly the archipelago. Thread the right ring to answer.', music: 'adventure', color: '#ff9a4d',
-  howto: ['Each question appears with <b>glowing rings</b>, one answer on each', 'Fly through the <b>correct ring</b> for a boost refill and a bigger multiplier', 'Grab <b>gold rings</b> for points and boost, and avoid water and rocks (3 hearts)', 'After ' + Q_TOTAL + ' questions, land at the finish island'],
+  howto: ['Each question appears with <b>glowing rings</b>, one answer on each', 'Fly through the <b>correct ring</b> for a boost refill and a bigger multiplier', 'Grab <b>gold rings</b> for points and boost, and avoid water and rocks', 'After ' + Q_TOTAL + ' questions, land at the finish island'],
   controls: ['<b>W/S or ↑/↓</b> climb / dive', '<b>A D or ← →</b> bank and turn', '<b>Shift / Space</b> boost', 'Touch: joystick + BOOST button'],
+  levels: {
+    easy: 'Slower plane, bigger rings, 5 hearts, and more help steering.',
+    medium: 'The rings shrink and the plane speeds up as you go. 3 hearts.',
+    hard: 'Faster plane, smaller rings, no steering help, and answer rings that <b>slide side to side</b>.',
+  },
 });
+DIFF = byLevel(
+  { base: 44, gain: 0.3, ring: 14, shrink: 0.08, edge: 3, assist: 0.5, hearts: 5, drift: 0 },
+  DIFF,
+  { base: 58, gain: 0.9, ring: 9.5, shrink: 0.12, edge: 1.2, assist: Infinity, hearts: 3, drift: 8 });
+P.hearts = DIFF.hearts;
 setPaint(picked.paint);
 P.prev.copy(P.pos);
 mode = 'countdown';

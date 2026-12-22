@@ -1,10 +1,10 @@
 // Turbo Track: 3D kart race. Drive through ? boxes, answer right to earn Turbo / Shield / Star items.
-import { THREE, createWorld, model, fit, animate, createInput, createParticles, textTexture, textPlane, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
+import { THREE, createWorld, model, preload, fit, animate, createInput, createParticles, textTexture, textPlane, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride, byLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 import { room } from '../../shared/room.js';
 
-const LAPS = +(new URLSearchParams(location.search).get('laps') || 3);
+let LAPS = +(new URLSearchParams(location.search).get('laps') || 3); // Hard sets 4 after the start screen
 const W = 16;            // road width
 const N = 1000;          // track samples
 const MAX = 34;          // top speed (units/s)
@@ -72,13 +72,13 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.Mes
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
 // distant low-poly mountains
-const mountMat = new THREE.MeshStandardMaterial({ color: 0x6c8fa8, flatShading: true, roughness: 1 });
-const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, flatShading: true });
+const mountMat = new THREE.MeshStandardMaterial({ color: 0x8fb0cc, flatShading: true, roughness: 1, fog: false });
+const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, flatShading: true, fog: false });
 for (let i = 0; i < 26; i++) {
   const a = i / 26 * Math.PI * 2 + rand(-0.1, 0.1), r = rand(420, 560), h = rand(70, 170);
   const m = new THREE.Mesh(new THREE.ConeGeometry(rand(60, 110), h, 6), mountMat);
   m.position.set(Math.cos(a) * r + 15, h / 2 - 5, Math.sin(a) * r + 50); m.rotation.y = rand(0, 3);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(m.geometry.parameters.radius * 0.32, h * 0.32, 6), snowMat);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(m.geometry.parameters.radius * 0.35, h * 0.32, 6), snowMat);
   cap.position.y = h * 0.34; cap.rotation.y = 0; m.add(cap); scene.add(m);
 }
 
@@ -123,7 +123,10 @@ function gridPose(slot) {
   return { idx, offset: side * 3.5, pos: pts[idx].clone().addScaledVector(nrms[idx], side * 3.5), heading: Math.atan2(tans[idx].x, tans[idx].z) };
 }
 
+const TREES = ['tree_default', 'tree_oak', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_detailed', 'tree_fat', 'tree_tall'];
+const PROPS = ['rock_largeA', 'rock_largeC', 'plant_bushLarge', 'flower_redA', 'flower_yellowB', 'flower_purpleA', 'plant_bushDetailed'];
 async function build() {
+  await preload([...KARTS.map(k => ['car-kit', k]), ...DRIVERS.map(d => ['mini-characters', d]), ...TREES.concat(PROPS).map(n => ['nature-kit', n]), ...['grandStandCovered', 'bannerTowerRed', 'flagCheckers'].map(n => ['racing-kit', n])]).catch(() => {}); // all at once, not one after another
   const scenery = [];
   for (let i = 0; i < 6; i++) {
     const k = await makeKart(i);
@@ -133,15 +136,13 @@ async function build() {
     });
   }
   // scenery: trees, rocks, flowers off-track; grandstands and banners near start
-  const trees = ['tree_default', 'tree_oak', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_detailed', 'tree_fat', 'tree_tall'];
-  const props = ['rock_largeA', 'rock_largeC', 'plant_bushLarge', 'flower_redA', 'flower_yellowB', 'flower_purpleA', 'plant_bushDetailed'];
   const protos = {};
-  for (const n of [...trees, ...props]) protos[n] = await model('nature-kit', n);
+  for (const n of [...TREES, ...PROPS]) protos[n] = await model('nature-kit', n);
   let placed = 0;
   while (placed < 260) {
     const x = rand(-300, 330), z = rand(-240, 380), d = distToTrack(x, z);
     if (d < W / 2 + 6) continue;
-    const isTree = Math.random() < 0.6, name = pick(isTree ? trees : props);
+    const isTree = Math.random() < 0.6, name = pick(isTree ? TREES : PROPS);
     const o = fit(protos[name].clone(), isTree ? rand(8, 16) : name.startsWith('rock') ? rand(2, 5) : rand(1, 2.5));
     o.position.set(x, 0, z); o.rotation.y = rand(0, 6.28); scene.add(o); placed++;
   }
@@ -179,17 +180,35 @@ function buildBoxes() {
       const face = new THREE.Mesh(new THREE.BoxGeometry(2.05, 2.05, 2.05), faceMat);
       g.add(cube, face);
       g.position.copy(pts[i]).addScaledVector(nrms[i], off).setY(1.6);
-      scene.add(g); boxes.push({ g, idx: i, cool: 0, phase: Math.random() * 6 });
+      scene.add(g); boxes.push({ g, idx: i, off, cool: 0, phase: Math.random() * 6 });
     }
   }
 }
+// Hard: each row slides across the road, and one box per row is a red "!" sign that spins whoever hits it.
+let slideT = 0;
+function addTrickBoxes() {
+  const red = new THREE.MeshStandardMaterial({ color: 0xff2b3d, emissive: 0xc00018, emissiveIntensity: 0.9, roughness: 0.4 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  for (let row = 0; row < boxes.length; row += 3) {
+    const b = boxes[row + Math.floor(Math.random() * 3)], tan = tans[b.idx];
+    b.trick = true; b.g.clear(); b.g.rotation.set(0, Math.atan2(tan.x, tan.z), 0);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.3, 0.4), white), sign = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.95, 0.5), red);
+    rim.rotation.z = sign.rotation.z = Math.PI / 4; b.g.add(rim, sign);
+    for (const s of [-1, 1]) { const mark = textPlane('!', 2.2, { w: 256, h: 256, bg: null, font: 'bold 220px system-ui' }); mark.position.z = s * 0.3; if (s < 0) mark.rotation.y = Math.PI; b.g.add(mark); }
+  }
+}
+function slideBoxes(dt) {
+  slideT += dt;
+  for (const b of boxes) { const o = b.off + Math.sin(slideT * 0.9 + b.idx) * 2.6; b.g.position.x = pts[b.idx].x + nrms[b.idx].x * o; b.g.position.z = pts[b.idx].z + nrms[b.idx].z * o; }
+}
 
 // ---------- Items ----------
+const svg = (body, fill) => `<svg viewBox="0 0 24 24" width="50" height="50" fill="${fill}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ITEMS = [
-  { id: 'turbo', icon: '', name: 'Turbo', w: 4 },
-  { id: 'mega', icon: '', name: 'Mega Turbo', w: 2 },
-  { id: 'shield', icon: '', name: 'Shield', w: 2 },
-  { id: 'star', icon: '', name: 'Star (stuns the kart ahead)', w: 3 },
+  { id: 'turbo', icon: svg('<path d="M14 2L4 14h6l-1 8 11-13h-7z"/>', '#ffb020'), name: 'Turbo', w: 4 },
+  { id: 'mega', icon: svg('<path d="M9 2L1 13h5l-1 8 8-12H8z"/><path d="M19 2l-8 11h5l-1 8 8-12h-5z"/>', '#ff5a36'), name: 'Mega Turbo', w: 2 },
+  { id: 'shield', icon: svg('<path d="M12 2l8 3v6c0 5.5-3.5 9-8 11-4.5-2-8-5.5-8-11V5z"/>', '#4dc3ff'), name: 'Shield', w: 2 },
+  { id: 'star', icon: svg('<path d="M12 2l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 18l-6.4 3.6L7 14.5 1.7 9.5l7.2-.9z"/>', '#ffe14d'), name: 'Star (stuns the kart ahead)', w: 3 },
 ];
 const itemEl = document.getElementById('item');
 function giveItem(r) {
@@ -197,7 +216,7 @@ function giveItem(r) {
   // racers in the back get better items
   const place = ranking().indexOf(r);
   r.item = place >= 3 && Math.random() < 0.5 ? ITEMS[1] : pick(bag);
-  if (!r.ai) { itemEl.innerHTML = `<span>${r.item.name} · Space</span>`; itemEl.classList.add('show'); }
+  if (!r.ai) { itemEl.innerHTML = `${r.item.icon}<span>${r.item.name} · Space</span>`; itemEl.classList.add('show'); }
 }
 function useItem(r) {
   const it = r.item; if (!it) return; r.item = null;
@@ -216,11 +235,11 @@ function launchStar(from, target) {
   const m = new THREE.Mesh(starGeo, starMat); m.position.copy(from.pos).setY(1.5); scene.add(m);
   stars.push({ m, target, t: 0 });
 }
-function hitRacer(r) {
+function hitRacer(r, trick = false) {
   if (r.shieldT > 0) { r.shieldT = 0; fx.burst(r.pos.clone().setY(1.5), { color: 0x66ccff, count: 40 }); if (!r.ai) toast('Shield saved you!', { size: 'small' }); return; }
-  r.stun = 1.4; r.speed *= 0.3;
+  r.stun = trick ? 0.7 : 1.4; r.speed *= trick ? 0.5 : 0.3;
   fx.burst(r.pos.clone().setY(1.5), { color: 0xffe14d, count: 50, speed: 8 });
-  if (!r.ai) { shake(0.6); sfx('hit'); toast('Hit!', { size: 'small' }); }
+  if (!r.ai) { shake(0.6); sfx('hit'); toast(trick ? 'Trick box! Go for the gold ? boxes' : 'Hit!', { size: 'small' }); }
 }
 
 // ---------- Race logic ----------
@@ -235,7 +254,7 @@ function nearestIdx(r) {
   return best;
 }
 
-let racing = false, raceTime = 0, finished = false;
+let trickBoxes = false, racing = false, raceTime = 0, finished = false;
 const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
 
 function updatePlayer(r, dt) {
@@ -270,7 +289,7 @@ function updatePlayer(r, dt) {
 function updateAI(r, dt) {
   const player = racers[0];
   const gap = progress(r) - progress(player);
-  const band = clamp(1 - gap / 600, 0.82, 1.12);          // rubber band so races stay close
+  const band = clamp(1 - gap / 600, byLevel(0.75, 0.82, 0.9), byLevel(1, 1.12, 1.15));          // rubber band so races stay close
   let top = MAX * r.skill * band * (r.boost > 0 ? 1.4 : 1);
   if (r.stun > 0) { top = 0; r.heading += dt * 12; }
   r.speed = damp(r.speed, top, r.stun > 0 ? 6 : 1.2, dt);
@@ -297,15 +316,18 @@ function collide() {
 }
 
 async function checkBoxes(dt, t) {
+  if (trickBoxes) slideBoxes(dt);
   for (const b of boxes) {
     b.cool -= dt;
     b.g.visible = b.cool <= 0;
-    b.g.rotation.y = t * 1.5 + b.phase; b.g.rotation.x = Math.sin(t + b.phase) * 0.3; b.g.position.y = 1.6 + Math.sin(t * 2 + b.phase) * 0.3;
+    if (!b.trick) { b.g.rotation.y = t * 1.5 + b.phase; b.g.rotation.x = Math.sin(t + b.phase) * 0.3; }
+    b.g.position.y = 1.6 + Math.sin(t * 2 + b.phase) * 0.3;
     if (b.cool > 0) continue;
     for (const r of racers) {
       if (r.net || r.done || Math.hypot(r.pos.x - b.g.position.x, r.pos.z - b.g.position.z) > 2.6) continue;
-      b.cool = 3; fx.burst(b.g.position, { color: 0xffb020, count: 40 });
-      if (r.ai) { if (!r.item && Math.random() < 0.55) giveItem(r); continue; }
+      b.cool = 3; fx.burst(b.g.position, { color: b.trick ? 0xff2b3d : 0xffb020, count: 40 });
+      if (b.trick) { hitRacer(r, true); continue; }
+      if (r.ai) { if (!r.item && Math.random() < byLevel(0.3, 0.55, 0.75)) giveItem(r); continue; }
       if (r.item) { sfx('coin'); continue; } // already holding one
       sfx('coin');
       const res = await quiz.ask({ title: '? Box', reward: 'Answer right to win an item' });
@@ -335,7 +357,7 @@ function drawMinimap() {
   mg.clearRect(0, 0, 400, 400);
   mg.lineWidth = 18; mg.strokeStyle = 'rgba(255,255,255,.25)'; mg.lineJoin = 'round';
   mg.beginPath(); pts.forEach((p, i) => i ? mg.lineTo(mx(p.x), mz(p.z)) : mg.moveTo(mx(p.x), mz(p.z))); mg.closePath(); mg.stroke();
-  for (const b of boxes) if (b.cool <= 0) { mg.fillStyle = '#ffb020'; mg.fillRect(mx(b.g.position.x) - 4, mz(b.g.position.z) - 4, 8, 8); }
+  for (const b of boxes) if (b.cool <= 0) { mg.fillStyle = b.trick ? '#ff2b3d' : '#ffb020'; mg.fillRect(mx(b.g.position.x) - 4, mz(b.g.position.z) - 4, 8, 8); }
   racers.slice().reverse().forEach(r => {
     const i = racers.indexOf(r); mg.fillStyle = COLORS[i]; mg.beginPath(); mg.arc(mx(r.pos.x), mz(r.pos.z), i ? 9 : 13, 0, 7); mg.fill();
     if (!i) { mg.lineWidth = 4; mg.strokeStyle = '#000'; mg.stroke(); }
@@ -361,7 +383,7 @@ world.onUpdate((dt, t) => {
     if (r.boost > 0) fx.burst(r.pos.clone().addScaledVector(tmp.set(Math.sin(r.heading), 0, Math.cos(r.heading)), -1.8).setY(0.6), { color: 0xff7b00, count: 2, speed: 2, size: 0.45, life: 0.35, gravity: -2 });
   }
   if (racing) { collide(); checkBoxes(dt, t); updateStars(dt); }
-  else boxes.forEach(b => { b.g.rotation.y = t * 1.5 + b.phase; });
+  else boxes.forEach(b => { if (!b.trick) b.g.rotation.y = t * 1.5 + b.phase; });
 
   const p = racers[0];
   if (!p) return;
@@ -396,7 +418,7 @@ function finish() {
   world.onUpdate(dt => { for (const r of racers) if (r.ai && !r.net && !r.done) { updateAI(r, dt); if (r.lap >= LAPS) { r.done = true; r.finishTime = raceTime; } } });
 }
 
-window.DBG = { racers, pts, tans, nrms, camera, world, boxes };
+window.DBG = { get laps() { return LAPS; }, quiz, ranking, racers, pts, tans, nrms, camera, world, boxes };
 await build();
 document.querySelector('.rg-loading').remove();
 world.start();
@@ -408,10 +430,18 @@ const picked = await showIntro({
     { game: 'kart', slot: 'kart', label: 'Choose your kart', options: KART_PICK.map(([id, name]) => ({ id, name, img: () => thumb('car-kit', id, { yaw: 2.4, pitch: 0.45, dist: 1.6, hide: ['character'] }) })) },
     { game: 'kart', slot: 'driver', label: 'Choose your driver', options: characterOptions(thumb) },
   ],
-  title: 'Turbo Track', tagline: 'Race 3 laps. Smash ? boxes. Answer right to power up.', music: 'race', color: '#ffb020',
-  howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', 'Turbo, Mega Turbo, Shield, Star', 'Finish first after ' + LAPS + ' laps'],
+  title: 'Turbo Track', tagline: 'Race for first place. Smash ? boxes. Answer right to power up.', music: 'race', color: '#ffb020',
+  howto: ['Drive through glowing <b>?</b> boxes', 'Answer the question right to win an item', 'Turbo, Mega Turbo, Shield, Star', 'Cross the line first on the last lap'],
   controls: ['<b>W/↑</b> gas · <b>S/↓</b> brake', '<b>A D / ← →</b> steer', '<b>Space</b> use item (turbo!) · <b>1-4</b> answer', '<b>Shift</b> drift, release to boost'],
+  levels: {
+    easy: '3 laps. Slower rivals who wait for you.',
+    medium: '3 laps. Five close rivals.',
+    hard: '4 laps. Fast rivals, sliding boxes, and red <b>!</b> trick boxes that spin you.',
+  },
 });
+if (!new URLSearchParams(location.search).get('laps')) LAPS = byLevel(3, 3, 4);
+racers.forEach((r, i) => { r.skill = byLevel(0.74 + i * 0.02, 0.86 + i * 0.022, 0.93 + i * 0.022); });
+trickBoxes = byLevel(false, false, true); if (trickBoxes) addTrickBoxes();
 if (picked.kart !== KARTS[0] || picked.driver !== DRIVERS[0]) {
   KARTS[0] = picked.kart; DRIVERS[0] = picked.driver;
   const me = racers[0], k = await makeKart(0);

@@ -1,7 +1,7 @@
 // Gem Party: a review board game for 2-4 players (people or CPUs). Roll, move, land on tiles, answer questions,
 // buy gems, play a minigame after every round. Most gems at the end wins.
 import { THREE, createWorld, model, fit, animate, createParticles, textTexture, damp, rand, pick, el, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, loadSet, toast, countdown, wait, esc } from '../../shared/quiz.js';
+import { createQuiz, loadSet, toast, countdown, wait, esc, LEVELS, getLevel, setLevel, levelName, byLevel } from '../../shared/quiz.js';
 import { sfx, music, setMuted, isMuted, unlockAudio, GENRES, getGenre, setGenre, genreName } from '../../shared/audio.js';
 import sample from '../../shared/sample-questions.js';
 import { BOARDS, TILES, LF, TILE_TOP, buildBoard, dressArena, walkTexture, stepsTo, recolor } from './boards.js';
@@ -24,7 +24,9 @@ const ITEMS = {
   warp:   { name: 'Gem Warp', chip: 'WARP', price: 20, desc: 'Teleport to the tile just before the gem, then roll.' },
   trap:   { name: 'Coin Trap', chip: 'TRAP', price: 8, desc: 'Set a trap on your space. Anyone else who stops there pays you 10 coins.' },
 };
-const GEM_PRICE = 20, CPU_ACC = [0.6, 0.75, 0.9], CPU_NAMES = ['Easy', 'Normal', 'Hard'];
+const CPU_ACC = [0.6, 0.75, 0.9], GEM_ROUNDS = 2; // Hard: rounds an unsold gem stays put
+let GEM_PRICE = 20, LOW_ROLL = 6; // set by the level in startGame. LOW_ROLL: highest roll after a wrong power question
+const LEVEL_NOTES = { easy: 'Gems cost 15 coins. Bigger rolls after a miss. Easy CPUs.', medium: 'The classic party. Gems cost 20 coins.', hard: 'Gems cost 25 coins, 40 seconds to answer, and a gem nobody buys moves away!' };
 const QS = new URLSearchParams(location.search);
 
 // ---------- world ----------
@@ -48,7 +50,7 @@ const setCam = (pos, look, snap) => { cam.follow = null; cam.pos.copy(pos); cam.
 
 // ---------- state ----------
 const SAVE_KEY = 'party.save', SETUP_KEY = 'party.setup';
-const S = { cfg: null, board: null, B: null, players: [], round: 1, turn: 0, gemNode: -1, missed: new Map(), speed: 1, mapView: false, busy: false, lastGames: [], order: [], bank: 0, traps: {} };
+const S = { cfg: null, board: null, B: null, players: [], round: 1, turn: 0, gemNode: -1, missed: new Map(), speed: 1, mapView: false, busy: false, lastGames: [], order: [], bank: 0, traps: {}, gemAge: 0 };
 let quiz = null;
 const W = ms => wait(ms * S.speed);
 function tween(dur, fn) { return new Promise(res => { let t = 0; const off = world.onUpdate(dt => { t = Math.min(dur, t + dt); fn(t / dur); if (t >= dur) { off(); res(); } }); }); }
@@ -90,11 +92,17 @@ function renderHud(active) {
     <div class="pg-stats"><span class="gem">${gemSvg}${p.gems}</span><span class="coin">${coinSvg}${p.coins}</span></div>
     <div class="pg-items">${p.items.map(k => `<span>${ITEMS[k].chip}</span>`).join('') || '<em>no items</em>'}<em class="pg-gd">gem ${stepsTo(S.B.nodes, p.node, S.gemNode)} away</em></div></div>`).join('');
   const left = S.cfg.rounds - S.round + 1;
-  $('round').innerHTML = `<b>${esc(S.board.name)}</b> · Round ${Math.min(S.round, S.cfg.rounds)} / ${S.cfg.rounds}${frenzy() ? ' · <span class="frenzy">FINAL FRENZY</span>' : ''}`;
+  $('round').innerHTML = `<b>${esc(S.board.name)}</b> · Round ${Math.min(S.round, S.cfg.rounds)} / ${S.cfg.rounds}${frenzy() ? ' · <span class="frenzy">FINAL FRENZY</span>' : ''}${gemNote()}`;
 }
 const gemSvg = '<svg viewBox="0 0 24 24"><path fill="#ff4fd8" d="M6 3h12l4 6-10 12L2 9z"/><path fill="#ffb3f0" d="M6 3l3 6h6l3-6zM2 9h20L12 21z" opacity=".45"/></svg>';
 const coinSvg = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffc93c"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#b8860b" stroke-width="2"/></svg>';
 
+/** Hard: how long the gem stays if nobody buys it. */
+function gemNote() {
+  if (getLevel() !== 'hard') return '';
+  const n = GEM_ROUNDS - S.gemAge; if (S.round + n > S.cfg.rounds) return '';
+  return ` · <span class="gemnote">${n === 1 ? 'Gem moves after this round' : `Gem moves in ${n} rounds`}</span>`;
+}
 function banner(text, color = '#fff', ms = 1500) { const b = el('div', 'pg-banner', text); b.style.color = color; document.body.append(b); setTimeout(() => b.remove(), ms * S.speed + 300); }
 function floatText(p, text, color) {
   const v = p.g.position.clone().setY(3.2).project(camera);
@@ -346,6 +354,7 @@ async function gemOffer(p) {
   banner(`${esc(p.name)} got a GEM!`, '#ff7be6', 2000); renderHud(p);
   await W(1600);
   overview(); await W(500);
+  S.gemAge = -1; // the round it was bought in does not count
   await placeGem(newGemSpot(), true); banner('The gem moved!', '#ffb3f0', 1200); await W(1100); focus(p);
 }
 async function shop(p) {
@@ -620,9 +629,9 @@ async function takeTurn(p) {
   // power question
   let max = 10;
   if (fixed == null && S.cfg.powerQ) {
-    const ok = p.cpu != null && S.cfg.fast ? cpuQuick(p) : await askCard(p, { title: 'Power question', reward: 'Right: roll 1 to 10 and get 2 coins. Wrong: roll 1 to 6.' });
-    if (ok) addCoins(p, 2); else max = 6;
-    if (!ok) banner('Roll 1 to 6', '#7fb0ff', 900);
+    const ok = p.cpu != null && S.cfg.fast ? cpuQuick(p) : await askCard(p, { title: 'Power question', reward: `Right: roll 1 to 10 and get 2 coins. Wrong: roll 1 to ${LOW_ROLL}.` });
+    if (ok) addCoins(p, 2); else max = LOW_ROLL;
+    if (!ok) banner(`Roll 1 to ${LOW_ROLL}`, '#7fb0ff', 900);
   }
   focus(p);
   const steps = fixed ?? await rollDice(p, dice, max);
@@ -801,7 +810,7 @@ async function finale() {
   ov.innerHTML = `<div class="pg-finalcard rg-pop"><div class="rg-row" style="margin:0 0 8px"><button class="rg-btn go" id="again">Play again</button><a class="rg-btn ghost" href="index.html">New game</a><a class="rg-btn ghost" href="../../index.html">All games</a></div><div class="rg-gametitle" style="color:${order[0].color}">${esc(order[0].name)} wins!</div>
     <table class="pg-table"><tr><th></th><th>Player</th><th>Gems</th><th>Coins</th><th>Right</th><th>Accuracy</th><th>Minigames won</th></tr>
     ${order.map((p, k) => { const t = p.stats.correct + p.stats.wrong; return `<tr style="--pc:${p.color}"><td>${k + 1}</td><td><b>${esc(p.name)}</b></td><td>${p.gems}</td><td>${p.coins}</td><td>${p.stats.correct}/${t}</td><td>${t ? Math.round(p.stats.correct / t * 100) : 0}%</td><td>${p.stats.mgWins}</td></tr>`; }).join('')}</table>
-    <div class="pg-tiny">Class total: ${right}/${total} right (${total ? Math.round(right / total * 100) : 0}%)</div>
+    <div class="pg-tiny">Level: ${levelName()} · Class total: ${right}/${total} right (${total ? Math.round(right / total * 100) : 0}%)</div>
     ${missed.length ? `<h3>Review these (${missed.length} missed)</h3><ol class="pg-missed">${missed.map(m => `<li>${esc(m.q)} <b>${esc(m.a)}</b>${m.n > 1 ? ` <em>missed ${m.n}×</em>` : ''}</li>`).join('')}</ol>` : '<h3>No missed questions. Amazing!</h3>'}</div>`;
   document.body.append(ov);
   ov.querySelector('#again').onclick = () => { clearInterval(fw); location.reload(); };
@@ -809,7 +818,7 @@ async function finale() {
 
 // ---------- save / resume ----------
 function save() {
-  const data = { cfg: S.cfg, board: S.board.id, round: S.round, turn: S.turn, gemNode: S.gemNode, missed: [...S.missed.values()], lastGames: S.lastGames, order: S.order, bank: S.bank, traps: S.traps,
+  const data = { cfg: S.cfg, board: S.board.id, round: S.round, turn: S.turn, gemNode: S.gemNode, missed: [...S.missed.values()], lastGames: S.lastGames, order: S.order, bank: S.bank, traps: S.traps, gemAge: S.gemAge,
     players: S.players.map(p => ({ name: p.name, char: p.char, color: p.color, cpu: p.cpu, coins: p.coins, gems: p.gems, items: p.items, node: p.node, stats: p.stats, lastTeam: p.lastTeam })) };
   localStorage.setItem(SAVE_KEY, JSON.stringify(data));
 }
@@ -817,21 +826,23 @@ function save() {
 // ---------- main loop ----------
 async function startGame(cfg, saved) {
   S.cfg = cfg; S.speed = cfg.fast ? 0.55 : 1;
+  setLevel(cfg.level, false); // games saved before levels existed continue on Medium
+  GEM_PRICE = byLevel(15, 20, 25); LOW_ROLL = byLevel(8, 6, 4);
   S.board = BOARDS.find(b => b.id === (saved?.board ?? cfg.board)) ?? BOARDS[0];
   $('loading').classList.add('show'); $('loading').textContent = `Building ${S.board.name}…`;
   stage.visible = false;
   quiz = createQuiz(null);
   S.B = await buildBoard(world, S.board, world.low);
   await makeGem();
-  const src = saved?.players ?? cfg.players.map(p => ({ ...p, coins: 10, gems: 0, items: [], node: 0, stats: { correct: 0, wrong: 0, mgWins: 0, mgCoins: 0, maxCoins: 10, events: 0, gemsBought: 0 }, lastTeam: 'blue' }));
+  const src = saved?.players ?? cfg.players.map(p => ({ ...p, coins: byLevel(15, 10, 10), gems: 0, items: [], node: 0, stats: { correct: 0, wrong: 0, mgWins: 0, mgCoins: 0, maxCoins: byLevel(15, 10, 10), events: 0, gemsBought: 0 }, lastTeam: 'blue' }));
   S.players = await Promise.all(src.map(async (p, i) => { const g = await makeFigure(p.char, p.color, 2.1); scene.add(g); return { ...p, i, g }; }));
   S.players.forEach(p => arrange(p.node));
-  S.order = saved?.order ?? S.players.map(p => p.i); S.bank = saved?.bank ?? 0;
+  S.order = saved?.order ?? S.players.map(p => p.i); S.bank = saved?.bank ?? 0; S.gemAge = saved?.gemAge ?? 0;
   await placeHelpers();
   if (saved) { S.round = saved.round; S.turn = saved.turn; S.lastGames = saved.lastGames ?? []; saved.missed?.forEach(m => S.missed.set(m.q, m)); placeGem(saved.gemNode); for (const [n, o] of Object.entries(saved.traps ?? {})) setTrap(+n, o); }
   else placeGem(newGemSpot());
   await buildArenaFloor();
-  window.DBG = { S, world, camera, MINIGAMES, runMinigame, takeTurn, quiz, battle, thief, bankPass, bankLand, hiddenBlock, setTrap, land, decideOrder, rollDice, coinPop, move };
+  window.DBG = { S, world, camera, MINIGAMES, runMinigame, takeTurn, quiz, placeGem, newGemSpot, gemOffer, askCard, renderHud, parseMaterial, get GEM_PRICE() { return GEM_PRICE; }, get LOW_ROLL() { return LOW_ROLL; }, battle, thief, bankPass, bankLand, hiddenBlock, setTrap, land, decideOrder, rollDice, coinPop, move };
   $('loading').classList.remove('show'); $('hud').classList.add('show');
   renderHud(null); music.start(S.board.music);
   // opening fly-over
@@ -853,6 +864,11 @@ async function startGame(cfg, saved) {
     if (QS.get('mg')) { await runMinigame(); continue; } // test mode: minigames only
     while (S.turn < S.players.length) { await takeTurn(S.players[S.order[S.turn]]); S.turn++; save(); }
     await runMinigame();
+    S.gemAge++;
+    if (getLevel() === 'hard' && S.gemAge >= GEM_ROUNDS && S.round < S.cfg.rounds) {
+      overview(); banner('Nobody bought the gem, so it moves!', '#ffb3f0', 2200); await W(1500);
+      await placeGem(newGemSpot(), true); sfx('power'); S.gemAge = 0; focusPos(S.B.nodes[S.gemNode].pos, 18); await W(1500);
+    }
     S.turn = 0; S.round++; save();
   }
   await finale();
@@ -871,16 +887,22 @@ async function setupScreen() {
   const rim = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.3, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffd34d, toneMapped: false })); rim.rotation.x = Math.PI / 2; stage.add(rim);
   try { for (let k = 0; k < 5; k++) { const gm = recolor(fit(await model(LF, 'Gem_01'), 1.2, 'max'), [0xff4fd8, 0x5dff8a, 0x3a86ff, 0xffd34d, 0xc77dff][k]); gm.position.set(-8 + k * 4, 5.5 + (k % 2), -5); stage.add(gm); world.onUpdate((dt, t) => { gm.rotation.y += dt; gm.position.y = 5.5 + Math.sin(t * 2 + k) * 0.4; }); } } catch {}
   const isNarrow = () => innerWidth < 900;
-  const placeCam = () => setCam(new THREE.Vector3(isNarrow() ? 0 : 6, 5, isNarrow() ? 22 : 17), new THREE.Vector3(isNarrow() ? 0 : 5.5, 2, 0), true);
+  // narrow: look below the stage, so the figures stand in the strip above the setup panel
+  const placeCam = () => isNarrow() ? setCam(new THREE.Vector3(-0.2, 5, 28), new THREE.Vector3(-0.2, -9.5, 0), true) : setCam(new THREE.Vector3(6, 5, 17), new THREE.Vector3(5.5, 2, 0), true);
   placeCam(); addEventListener('resize', placeCam);
   music.stop();
 
   const prev = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null');
   const cfg = prev ?? { board: 'meadow', rounds: 10, powerQ: true, timer: 0, bonus: true, mix: 'mixed', fast: false,
     players: [0, 1, 2, 3].map(i => ({ name: i ? CHARS[i * 3][1] : 'Player 1', char: CHARS[i * 3][0], color: COLORS[i], type: i ? 'cpu1' : 'human' })) };
+  // A level is a preset for the CPUs and the timer; both can still be changed by hand afterwards.
+  const applyLevel = l => { cfg.level = l; cfg.timer = l === 'hard' ? 40 : 0; cfg.players.forEach(p => { if (p.type.startsWith('cpu')) p.type = { easy: 'cpu0', medium: 'cpu1', hard: 'cpu2' }[l]; }); };
+  cfg.level ??= 'medium';
+  if (cfg.level !== getLevel()) applyLevel(getLevel());
   const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
   const box = $('setup'); box.classList.add('show');
-  let classTeams = false;
+  let classTeams = false, tab = 'players';
+  const TABS = [['players', 'Players'], ['board', 'Board'], ['rules', 'Rules'], ['questions', 'Questions'], ['teams', 'Class teams']];
   const sets = () => JSON.parse(localStorage.getItem('rg.sets') || '{}');
   const render = () => {
     const st = sets(), active = localStorage.getItem('rg.active'), cur = loadSet();
@@ -888,16 +910,19 @@ async function setupScreen() {
       <div class="pg-head"><div><div class="pg-logo">Gem <span>Party</span></div><div class="pg-sub">The review board game. Roll, answer, play minigames, grab the most gems.</div></div>
         <a class="rg-btn ghost sm" href="../../index.html">← All games</a></div>
       ${saved ? `<div class="pg-resume">Saved game: <b>${esc(BOARDS.find(b => b.id === saved.board)?.name ?? '')}</b>, round ${saved.round} of ${saved.cfg.rounds}. <button class="rg-btn sm" id="resume">Continue</button> <button class="rg-btn ghost sm" id="discard">Discard</button></div>` : ''}
-      <h3>1 · Players <small>2 to 4. Each person or team gets one key for minigames.</small></h3>
+      <div class="rg-levels" role="group" aria-label="Level">${LEVELS.map(([id, name]) => `<button type="button" data-l="${id}" class="${id === cfg.level ? 'on' : ''}" aria-pressed="${id === cfg.level}">${name}</button>`).join('')}<p aria-live="polite">${LEVEL_NOTES[cfg.level]}</p></div>
+      <div class="pg-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" data-t="${id}" aria-controls="pane-${id}">${name}</button>`).join('')}</div>
+      <div class="pg-panes">
+      <section role="tabpanel" id="pane-players"><p class="pg-tiny">2 to 4 players. Each person or team gets one key for minigames.</p>
       <div class="pg-players">${cfg.players.map((p, i) => `<div class="pg-prow ${p.type === 'off' ? 'off' : ''}" style="--pc:${COLORS[i]}">
         <span class="pg-dot"></span>
         <input value="${esc(p.name)}" data-i="${i}" class="pname" maxlength="16" aria-label="Player ${i + 1} name">
         <select data-i="${i}" class="ptype" aria-label="Player ${i + 1} type"><option value="human">Person</option><option value="cpu0">CPU Easy</option><option value="cpu1">CPU Normal</option><option value="cpu2">CPU Hard</option>${i >= 2 ? '<option value="off">Off</option>' : ''}</select>
         <button class="pg-arrow" data-i="${i}" data-d="-1" aria-label="Previous character">‹</button><span class="pg-char">${CHARS.find(c => c[0] === p.char)?.[1] ?? ''}</span><button class="pg-arrow" data-i="${i}" data-d="1" aria-label="Next character">›</button>
-        <kbd title="Minigame key">${KEYS[i][1]}</kbd></div>`).join('')}</div>
-      <h3>2 · Board</h3>
-      <div class="pg-boards">${BOARDS.map(b => `<button class="pg-board ${b.id === cfg.board ? 'on' : ''}" data-b="${b.id}" style="background-image:linear-gradient(180deg,rgba(10,14,30,.15),rgba(10,14,30,.85)),url(lihfolk/skies/${b.sky}/Ft.jpg)"><b>${b.name}</b><small>${b.tag}</small><span>${b.blurb}</span></button>`).join('')}</div>
-      <h3>3 · Rules</h3>
+        <kbd title="Minigame key">${KEYS[i][1]}</kbd></div>`).join('')}</div></section>
+      <section role="tabpanel" id="pane-board">
+      <div class="pg-boards">${BOARDS.map(b => `<button class="pg-board ${b.id === cfg.board ? 'on' : ''}" data-b="${b.id}" style="background-image:linear-gradient(180deg,rgba(10,14,30,.35),rgba(10,14,30,.88)),url(lihfolk/skies/${b.sky}/Ft.jpg)"><b>${b.name}</b><small>${b.tag}</small><span>${b.blurb}</span></button>`).join('')}</div></section>
+      <section role="tabpanel" id="pane-rules">
       <div class="pg-rules">
         <label>Rounds <select id="rounds">${[5, 10, 15, 20, 25].map(n => `<option ${n === cfg.rounds ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label>Power question each turn <select id="powerQ"><option value="1">On</option><option value="0" ${cfg.powerQ ? '' : 'selected'}>Off</option></select></label>
@@ -905,8 +930,8 @@ async function setupScreen() {
         <label>Minigames <select id="mix">${[['mixed', 'Mixed'], ['more', 'More review'], ['review', 'Review only']].map(([v, t]) => `<option value="${v}" ${v === cfg.mix ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Bonus gems at the end <select id="bonus"><option value="1">On</option><option value="0" ${cfg.bonus ? '' : 'selected'}>Off</option></select></label>
         <label>CPU speed <select id="fast"><option value="0">Normal</option><option value="1" ${cfg.fast ? 'selected' : ''}>Fast</option></select></label>
-      </div>
-      <h3>4 · Questions <small>Using: <b>${esc(cur.name)}</b> (${cur.questions.length})</small></h3>
+      </div></section>
+      <section role="tabpanel" id="pane-questions"><p class="pg-tiny">Using: <b>${esc(cur.name)}</b> (${cur.questions.length})</p>
       <div class="pg-q">
         <select id="qset"><option value="">${esc(sample.name)} (${sample.questions.length})</option>${Object.entries(st).map(([k, s]) => `<option value="${k}" ${k === active ? 'selected' : ''}>${esc(s.name)} (${s.questions.length})</option>`).join('')}</select>
         <label class="rg-btn sm">Upload material<input type="file" id="upload" accept=".txt,.csv,.tsv,.json,.md,text/plain" hidden></label>
@@ -915,11 +940,15 @@ async function setupScreen() {
         <div class="pg-tiny">Upload a .txt, .csv, .tsv (Quizlet export or Google Sheets download) or a question-set .json. One per line: <code>question | right answer | wrong | wrong</code>, or <code>term | meaning</code> for vocab.</div>
         <div id="pastebox" hidden><textarea id="pastetext" placeholder="What is 7 × 8? | 56 | 54 | 48 | 64&#10;photosynthesis | how plants make food from sunlight&#10;…"></textarea><input id="pastename" placeholder="Set name" value="My review set"><button class="rg-btn sm" id="pastesave">Save and use</button></div>
         <div id="qmsg" class="pg-tiny"></div>
-      </div>
-      <h3>5 · Class teams <small>Every student plays on their own device, as part of a Person team.</small></h3>
-      <div class="pg-q"><label>Class teams <select id="classteams"><option value="0">Off (one screen)</option><option value="1" ${classTeams ? 'selected' : ''}>On (join with a code)</option></select></label><div id="teambox"></div></div>
+      </div></section>
+      <section role="tabpanel" id="pane-teams"><p class="pg-tiny">Every student plays on their own device, as part of a Person team.</p>
+      <div class="pg-q"><label>Class teams <select id="classteams"><option value="0">Off (one screen)</option><option value="1" ${classTeams ? 'selected' : ''}>On (join with a code)</option></select></label><div id="teambox"></div></div></section></div>
       <div class="pg-go"><button class="rg-btn go" id="start">Start the party!</button></div></div>`;
     // wire up
+    const showTab = id => { tab = id; for (const [t] of TABS) { $('pane-' + t).hidden = t !== id; const b = box.querySelector(`[data-t="${t}"]`); b.classList.toggle('on', t === id); b.setAttribute('aria-selected', t === id); } };
+    box.querySelectorAll('.pg-tabs button').forEach(b => b.onclick = () => { sfx('click'); showTab(b.dataset.t); });
+    showTab(tab);
+    box.querySelectorAll('.rg-levels button').forEach(b => b.onclick = () => { applyLevel(setLevel(b.dataset.l)); sfx('click'); render(); box.querySelector('.rg-levels .on').focus(); });
     box.querySelectorAll('.pname').forEach(inp => inp.oninput = () => { cfg.players[inp.dataset.i].name = inp.value; });
     box.querySelectorAll('.ptype').forEach(s => { s.value = cfg.players[s.dataset.i].type; s.onchange = () => { const i = +s.dataset.i; cfg.players[i].type = s.value; setStageChar(i, cfg.players[i].char, COLORS[i], s.value !== 'off'); render(); }; });
     box.querySelectorAll('.pg-arrow').forEach(b => b.onclick = () => {
@@ -972,7 +1001,7 @@ export function parseMaterial(text, name) {
     if (!Array.isArray(qs)) throw new Error('That JSON file has no questions list.');
     const good = qs.filter(q => q && q.q && Array.isArray(q.choices) && q.choices.length >= 2 && Number.isInteger(q.answer) && q.answer < q.choices.length);
     if (!good.length) throw new Error('No usable questions in that file.');
-    return { name: j.name || name, questions: good.map(q => ({ q: String(q.q), choices: q.choices.slice(0, 4).map(String), answer: Math.min(q.answer, 3) })) };
+    return { name: j.name || name, questions: good.map(q => ({ q: String(q.q), choices: q.choices.slice(0, 4).map(String), answer: Math.min(q.answer, 3), ...([1, 2, 3].includes(q.level) && { level: q.level }) })) };
   }
   const lines = text.split(/\r?\n/).map(l => l.replace(/^\s*[-*•\d.)]+\s+/, '').trim()).filter(Boolean);
   // notes like "noun - a person, place, or thing" are term + meaning even when the meaning has commas
@@ -1020,6 +1049,6 @@ if (isController) controller({ colors: COLORS }); // a student device in Class t
 else {
 world.start();
 topBar();
-if (QS.has('auto') && localStorage.getItem(SETUP_KEY)) { const c = JSON.parse(localStorage.getItem(SETUP_KEY)); startGame({ ...c, players: c.players.filter(p => p.type !== 'off').map((p, i) => ({ name: p.name, char: p.char, color: COLORS[i], cpu: p.type === 'human' ? null : +p.type.slice(3) })) }); }
+if (QS.has('auto') && localStorage.getItem(SETUP_KEY)) { const c = JSON.parse(localStorage.getItem(SETUP_KEY)); startGame({ ...c, level: getLevel(), players: c.players.filter(p => p.type !== 'off').map((p, i) => ({ name: p.name, char: p.char, color: COLORS[i], cpu: p.type === 'human' ? null : +p.type.slice(3) })) }); }
 else setupScreen();
 }

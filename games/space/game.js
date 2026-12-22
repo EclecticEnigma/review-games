@@ -1,7 +1,7 @@
 // Star Blaster: on-rails 3D space shooter. Answer the INCOMING TRANSMISSION question (quiz panel) to earn power-ups.
 // World model: the ship sits at z=0 and the universe scrolls toward the camera (+z). Everything "ahead" has z < 0.
-import { THREE, pointScale, createWorld, model, fit, thumb, createInput, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, ride } from '../../shared/quiz.js';
+import { THREE, pointScale, createWorld, model, preload, fit, thumb, createInput, damp, clamp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, ride, byLevel, getLevel } from '../../shared/quiz.js';
 import { sfx, music } from '../../shared/audio.js';
 
 const world = createWorld({ sky: [0x050719, 0x1b1556], fog: false, shadows: false, ao: false, bloom: { strength: 0.85, radius: 0.7, threshold: 0.9 }, exposure: 0.85, envIntensity: 0.35, fov: 64, far: 2800 });
@@ -20,7 +20,7 @@ const THEMES = [
   { name: 'Drydock Zero', sky: [0x020a14, 0x0b4050], hemi: [0x8affe8, 0x0a2a3a, 1.0], sun: [0xcffcff, 2.3], neb: [0x2cf0c8, 0x3d7bff, 0x9d6bff],
     planets: [[0x2fe0c0, 0xeaffff, 0x8affee, true], [0x3a58d8, 0xa0b8ff, 0x8aa0ff, false]] },
 ];
-const WAVES = [5, 5, 4];      // answer waves per sector (+1 during the boss = 15 questions)
+let WAVES = [5, 5, 4];        // answer waves per sector (+1 during the boss = 15 questions); set by the level after the start screen
 
 // ---------- Helpers ----------
 const glowTex = (() => {
@@ -195,6 +195,9 @@ const ship = new THREE.Group(); scene.add(ship);
 // Player picks the hull on the start screen (looks only, same stats).
 const SHIPS = [['craft_speederA', 'Dart'], ['craft_speederB', 'Comet'], ['craft_speederC', 'Nova'], ['craft_speederD', 'Viper'], ['craft_racer', 'Racer'], ['craft_miner', 'Miner'], ['craft_cargoA', 'Hauler'], ['craft_cargoB', 'Freighter']];
 let body = null, shipId = null;
+// Fetch every model at once; the awaits below then find them ready.
+await preload(['craft_speederA', 'craft_speederB', 'craft_speederD', 'craft_racer', 'craft_miner', 'craft_cargoA', 'craft_cargoB', 'meteor', 'meteor_detailed', 'meteor_half', 'rock_largeA', 'rock_crystals',
+  'rocket_finsA', 'rocket_fuelA', 'rocket_sidesA', 'rocket_topA', 'rocket_finsB', 'rocket_sidesB', 'machine_barrel', 'barrel', 'pipe_straight', 'satelliteDish', 'turret_double'].map(n => ['space-kit', n]));
 async function setShip(id) {
   const b = await M('space-kit', id, 3.8, 'max'); // by longest side: width-fit blew narrow hulls up
   // Hull a shade darker so it reads against bright nebulae and its own engine glow.
@@ -229,7 +232,7 @@ function eshot(x, y, z, tx, ty, tz, speed, size = 1) {
   const dx = tx - x, dy = ty - y, dz = tz - z, l = Math.hypot(dx, dy, dz) || 1;
   b.alive = true; b.g.visible = true; b.g.position.set(x, y, z); b.v.set(dx / l * speed, dy / l * speed, dz / l * speed); b.g.scale.setScalar(size);
 }
-const ebSpeed = () => 30 + diff * 14;
+const ebSpeed = () => byLevel(24 + diff * 10, 30 + diff * 14, 34 + diff * 16);
 
 // ---------- Enemies ----------
 const KINDS = {
@@ -360,7 +363,7 @@ function dropPickup(x, y, z, type) {
 }
 
 // ---------- Boss ----------
-const boss = { g: new THREE.Group(), hp: 0, max: 150, active: false, dying: false, t: 0, fireA: 2, fireB: 4, spawnT: 6, paused: false, waveDone: false, pulse: 0 };
+const boss = { g: new THREE.Group(), hp: 0, max: 150, active: false, dying: false, t: 0, fireA: 2, fireB: 4, spawnT: 6, paused: false, gates: [], shield: false, pulse: 0 };
 {
   const hull = await M('space-kit', 'craft_cargoB', 38, 'z'); hull.rotation.y = Math.PI;
   hull.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.setRGB(1.25, 0.42, 0.5); } });
@@ -368,6 +371,10 @@ const boss = { g: new THREE.Group(), hp: 0, max: 150, active: false, dying: fals
   for (const s of [-1, 1]) { const t = await M('space-kit', 'turret_double', 7); t.position.set(s * 9, 2.5, 3); t.rotation.y = Math.PI; boss.g.add(t); }
   boss.core = glow(0xff2a4a, 14, 0.9, 2.4); boss.core.position.set(0, 3, 14); boss.g.add(boss.core);
   for (const s of [-1, 1]) { const e = glow(0xff7a3a, 8, 0.8, 2); e.position.set(s * 6, 3, -17); boss.g.add(e); }
+  // Hard only: the bubble that is up while a transmission question waits.
+  const bub = (geo, o) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5cc8ff).multiplyScalar(1.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, ...o }));
+  boss.bubble = new THREE.Group(); boss.bubble.add(bub(new THREE.SphereGeometry(1, 32, 20), { opacity: 0.16 }), bub(new THREE.IcosahedronGeometry(1.01, 2), { opacity: 0.4, wireframe: true }));
+  boss.bubble.position.y = 3; boss.bubble.visible = false; boss.g.add(boss.bubble);
   boss.g.visible = false; scene.add(boss.g);
 }
 
@@ -380,6 +387,7 @@ const camOrbit = { on: true };
 
 function hurt(dmg, silent) {
   if (P.inv > 0 || !P.alive || state === 'end') return;
+  dmg *= byLevel(0.6, 1, 1.3);
   P.combo = 0; P.comboT = 0;
   if (P.shield > 0) { const a = Math.min(P.shield, dmg); P.shield -= a; dmg -= a; bubbleFlash = 1; }
   if (dmg > 0) P.hull -= dmg;
@@ -417,8 +425,8 @@ const POWERS = ['spread', 'rapid', 'shield', 'bomb'];
 let lastPower = '';
 function givePower() {
   let p; do p = pick(POWERS); while (p === lastPower); lastPower = p;
-  if (p === 'spread') { P.spread = 14; toast('SPREAD SHOT!', { color: '#7be0ff', ms: 1600 }); }
-  if (p === 'rapid') { P.rapid = 14; toast('RAPID FIRE!', { color: '#ffd34d', ms: 1600 }); }
+  if (p === 'spread') { P.spread = byLevel(20, 14, 10); toast('SPREAD SHOT!', { color: '#7be0ff', ms: 1600 }); }
+  if (p === 'rapid') { P.rapid = byLevel(20, 14, 10); toast('RAPID FIRE!', { color: '#ffd34d', ms: 1600 }); }
   if (p === 'shield') { P.shield = Math.min(100, P.shield + 60); toast('SHIELD UP!', { color: '#5cc8ff', ms: 1600 }); bubbleFlash = 1; }
   if (p === 'bomb') { P.bombs++; toast('SMART BOMB! (Space)', { color: '#ff9a4d', ms: 1800 }); }
   sfx('power');
@@ -442,10 +450,11 @@ function startWave() {
   setTimeout(async () => {
     if (state === 'end') { wave = null; return; }
     const { correct } = await quiz.ask({ title: 'Incoming transmission!', reward: 'Right: a power-up (spread, rapid, shield or bomb)' });
+    const shielded = boss.shield; if (shielded) dropShield();
     if (correct) {
       shake(0.5); fovKick = 12; P.combo += 4; P.comboT = 3; addScore(1500); givePower();
       if (boss.active) damageBoss(22);
-    } else { P.combo = 0; P.comboT = 0; toast('No power-up this time', { size: 'small', color: '#ffd166', ms: 1400 }); }
+    } else { P.combo = 0; P.comboT = 0; toast(shielded ? 'Shield down! No power-up' : 'No power-up this time', { size: 'small', color: '#ffd166', ms: 1400 }); }
     wave = null; scrollTarget = boss.active ? 30 : 40; nextWave = 12; wavesDone++;
     if (boss.active) boss.paused = false;
     P.inv = Math.max(P.inv, 1); // a moment to get bearings after the pop-up
@@ -454,15 +463,25 @@ function startWave() {
 
 // ---------- Boss ----------
 function startBoss() {
-  state = 'boss'; boss.active = true; boss.hp = boss.max; boss.t = 0; boss.dying = false; boss.waveDone = false; boss.paused = false;
+  state = 'boss'; boss.active = true; boss.hp = boss.max; boss.t = 0; boss.dying = false; boss.paused = false;
+  boss.gates = byLevel([0.5], [0.5], [0.5, 0.25]); $('boss').classList.toggle('gates', getLevel() === 'hard');
   boss.g.visible = true; boss.g.position.set(0, 0, -280); $('boss').classList.add('show');
   toast('WARNING', { size: 'huge', color: '#ff5a6a', ms: 1800 }); music.start('battle'); sfx('boost'); scrollTarget = 30;
   setTimeout(() => toast('WARDEN CRUISER', { size: 'big', color: '#ff9aa8', ms: 1600 }), 1900);
 }
+function raiseShield() {
+  boss.shield = true; boss.bubble.visible = true; $('boss').classList.add('shield');
+  toast('SHIELD UP! Answer to drop it', { size: 'small', color: '#7be0ff', ms: 1600 }); sfx('power');
+}
+function dropShield() {
+  boss.shield = false; boss.bubble.visible = false; $('boss').classList.remove('shield');
+  const p = boss.g.position; boom(p.x, p.y + 3, p.z + 10, { color: 0x5cc8ff, n: 80, sp: 24, fl: 30, size: 1.2 });
+}
 function damageBoss(d) {
-  if (!boss.active || boss.dying || boss.t < 3) return;
+  if (!boss.active || boss.dying || boss.shield || boss.t < 3) return;
   boss.hp -= d; boss.pulse = 1; $('bossBar').style.width = Math.max(0, boss.hp / boss.max * 100) + '%';
-  if (!boss.waveDone && boss.hp <= boss.max * 0.5 && !wave) { boss.waveDone = true; boss.paused = true; boss.hp = Math.max(boss.hp, boss.max * 0.5 - 1); setTimeout(startWave, 800); }
+  const gate = boss.gates[0]; // health share where the boss backs off and a question comes in
+  if (gate && boss.hp <= boss.max * gate && !wave) { boss.gates.shift(); boss.paused = true; boss.hp = Math.max(boss.hp, boss.max * gate - 1); if (getLevel() === 'hard') raiseShield(); setTimeout(startWave, 800); }
   else if (boss.hp <= 0) bossDie();
 }
 function bossDie() {
@@ -491,6 +510,7 @@ function updateBoss(dt, t) {
   p.x = damp(p.x, boss.paused ? 0 : Math.sin(boss.t * (ph2 ? 0.75 : 0.5)) * 13, 2, dt); p.y = damp(p.y, Math.sin(boss.t * 0.8) * 3, 2, dt);
   g.rotation.z = damp(g.rotation.z, -(Math.sin(boss.t * 0.5) * 0.1), 2, dt);
   boss.pulse = Math.max(0, boss.pulse - dt * 5); boss.core.scale.setScalar(14 + Math.sin(t * 6) * 2 + boss.pulse * 8);
+  if (boss.shield) { boss.bubble.rotation.y += dt * 0.5; boss.bubble.scale.set(24, 15, 27).multiplyScalar(1 + Math.sin(t * 4) * 0.02); }
   if (boss.paused || boss.t < 4 || !P.alive) return;
   const sp = 34 + (ph2 ? 8 : 0);
   if ((boss.fireA -= dt) <= 0) { // fan
@@ -595,7 +615,8 @@ world.onUpdate((dt, t) => {
   if (state === 'intro') {
     const ang = t * 0.3; camera.position.set(Math.sin(ang) * 9, 2 + Math.sin(t * 0.5) * 1.2, Math.cos(ang) * 9 - 1); camera.lookAt(0, 0, 0);
   } else {
-    camera.position.x = damp(camera.position.x, P.x * 0.75, 5, dt); // 0.75 + look 0.5: at 0.55/0.3 the ship left the screen at the lane edge camera.position.y = damp(camera.position.y, P.y * 0.55 + 3.4, 5, dt); camera.position.z = damp(camera.position.z, 11, 3, dt);
+    camera.position.x = damp(camera.position.x, P.x * 0.75, 5, dt); // 0.75 + look 0.5: at 0.55/0.3 the ship left the screen at the lane edge
+    camera.position.y = damp(camera.position.y, P.y * 0.55 + 3.4, 5, dt); camera.position.z = damp(camera.position.z, 11, 3, dt);
     camera.lookAt(P.x * 0.5, P.y * 0.3 + 0.6, -40); // no roll: the ship banks, the view stays level
     shakeUpdate(camera, dt);
   }
@@ -626,7 +647,7 @@ world.onUpdate((dt, t) => {
   }
 
   // ---- scheduler ----
-  diff = clamp((sector + secT / 130) / 3, 0, 1);
+  diff = clamp((sector + secT / 130) / 3 * byLevel(0.6, 1, 1) + byLevel(0, 0, 0.25), 0, 1);
   if (state === 'play' && trans <= 0) {
     secT += dt;
     if (!wave) {
@@ -638,7 +659,7 @@ world.onUpdate((dt, t) => {
     if ((spawnT -= dt) <= 0) { spawnT = 5; spawnRock(); }
   }
   // Asteroid field: real hazards drift through the lane in every sector (hit = damage, 3 shots = destroyed).
-  if ((state === 'play' || state === 'boss') && trans <= 0 && !wave && !boss.dying && (rockT -= dt) <= 0) { rockT = rand(1.1, 2.0) - diff * 0.4; spawnRock(); }
+  if ((state === 'play' || state === 'boss') && trans <= 0 && !wave && !boss.dying && (rockT -= dt) <= 0) { rockT = byLevel(rand(2, 3.2), rand(1.1, 2.0) - diff * 0.4, rand(0.9, 1.6) - diff * 0.4); spawnRock(); }
   // ---- player bolts ----
   const step = 160 * dt;
   for (const b of pbolts) {
@@ -661,7 +682,7 @@ world.onUpdate((dt, t) => {
       const bp = boss.g.position;
       if (Math.abs(m.z - (bp.z + 4)) < 16 && Math.abs(m.x - bp.x) < 12 && Math.abs(m.y - bp.y) < 6) {
         hit = true; damageBoss(1); snd('hit', 0.07);
-        for (let i = 0; i < 4; i++) { const [dx, dy] = rv(); sparks.spawn(m.x, m.y, m.z, dx * 8, dy * 8, 8, 0.35, 0.5, 0xffe0a0); }
+        for (let i = 0; i < 4; i++) { const [dx, dy] = rv(); sparks.spawn(m.x, m.y, m.z, dx * 8, dy * 8, 8, 0.35, 0.5, boss.shield ? 0x5cc8ff : 0xffe0a0); }
       }
     }
     if (hit) { b.alive = false; b.m.visible = false; }
@@ -716,6 +737,7 @@ world.onUpdate((dt, t) => {
 window.DBG = {
   world, P, enemies, rocks, props, planets, boss, quiz, camera,
   get state() { return state; }, get sector() { return sector; }, get wave() { return wave; },
+  get diff() { return diff; }, get waves() { return WAVES; }, ebSpeed, hurt, ebolts, damageBoss,
   startWave, spawnProp, startBoss, nextSector, formation, spawnRock, bomb, givePower,
   skipTo(n) { sector = n; secT = 0; wavesDone = 0; setTheme(n); },
   killBoss() { damageBoss(9999); },
@@ -726,9 +748,11 @@ const picked = await showIntro({
   pickers: [{ game: 'space', slot: 'ship', label: 'Choose your ship', options: SHIPS.map(([id, name]) => ({ id, name, img: () => thumb('space-kit', id, { yaw: 2.6, pitch: 0.8, dist: 1.5 }) })) }],
   title: 'Star Blaster', tagline: 'Fly through 3 sectors. Dodge asteroids, answer questions, power up.', music: 'space', color: '#7be0ff',
   howto: ['Your ship <b>auto-fires</b>: just aim and dodge', '<b>Asteroids</b> hurt your hull: dodge them or blast them (3 hits)', 'An <b>INCOMING TRANSMISSION</b> brings a question: answer with <b>1-4</b> or a click', 'Right answer = a power-up (spread, rapid, shield, bomb)', 'Beat the Warden Cruiser at the end of sector 3'],
+  levels: { easy: 'Slower shots, fewer asteroids and longer power-ups.', medium: 'The classic mission.', hard: 'Faster shots, more asteroids. The boss raises a second shield: answer to drop it.' },
   controls: ['<b>WASD / Arrows</b> move', '<b>Space</b> smart bomb (when you have one)', '<b>Touch:</b> joystick + BOMB button', 'Chain kills for a score combo (up to ×8)'],
 });
 if (picked.ship !== shipId) await setShip(picked.ship);
+WAVES = byLevel([4, 4, 3], [5, 5, 4], [5, 5, 4]); boss.max = byLevel(100, 150, 210);
 state = 'play';
 setTheme(0); P.inv = 2;
 toast('SECTOR 1: ' + THEMES[0].name.toUpperCase(), { size: 'huge', color: '#fff', ms: 2000 });

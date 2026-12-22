@@ -37,7 +37,7 @@ const BASE_W = { blue: 44, red: 13, quiz: 13, event: 8, item: 6, lucky: 4, chanc
 const N = 'nature-kit';
 export const BOARDS = [
   {
-    id: 'meadow', name: 'Meadow Mayhem', tag: 'Easy · sky island', music: 'adventure',
+    id: 'meadow', name: 'Meadow Mayhem', tag: 'Small · sky island', music: 'adventure',
     blurb: 'A floating meadow with a shortcut through the middle. Event tiles: a gust of wind blows you ahead.',
     event: 'gust', sky: 'clear_day_cumulus_003', fog: [0xcfe3f7, 110, 330], base: 'sky',
     grass: ['#7ed957', '#58bd3c'], soil: '#c99a5e', rock: '#a8957f',
@@ -52,7 +52,7 @@ export const BOARDS = [
     landmarks: [[N, 'tent_detailedOpen', 5, [0, -12]], [N, 'campfire_stones', 1.6, [5, -9]], [N, 'statue_obelisk', 7, [-16, -14]], [LF, 'Banner_01', 6, [16, 12]], [N, 'crops_cornStageD', 2.2, [-50, -6]], [N, 'crops_wheatStageB', 1.6, [-48, -2]], [N, 'crops_cornStageD', 2.2, [-50, 2]]],
   },
   {
-    id: 'lagoon', name: 'Pirate Lagoon', tag: 'Medium · islands', music: 'adventure',
+    id: 'lagoon', name: 'Pirate Lagoon', tag: 'Twisty · islands', music: 'adventure',
     blurb: 'Hop between sandy islands. Event tiles: the cannon fires you somewhere random on the map.',
     event: 'cannon', sky: 'golden_hour_honey_001', fog: [0xe8d2b0, 110, 340], base: 'sea', water: 0x1aa3c8,
     grass: ['#ecd59c', '#d9bd7d'], soil: '#c9a26b', rock: '#a78b63',
@@ -68,7 +68,7 @@ export const BOARDS = [
     sea: [['pirate-kit', 'ship-pirate-large', 22, 2], ['pirate-kit', 'ship-wreck', 14, 1], ['pirate-kit', 'boat-row-small', 4, 4], ['pirate-kit', 'rocks-a', 6, 6]],
   },
   {
-    id: 'station', name: 'Starlight Station', tag: 'Medium · space station', music: 'space',
+    id: 'station', name: 'Starlight Station', tag: 'Twisty · space station', music: 'space',
     blurb: 'A ring station floating among the stars, with two hyperlanes. Event tiles: warp pads beam you to another warp pad.',
     event: 'warp', sky: 'night_stars_indigo_001', fog: [0x2a2150, 140, 420], base: 'space', night: true,
     grass: ['#7069a8', '#57528c'], soil: '#3d3a66', rock: '#4a4570',
@@ -84,7 +84,7 @@ export const BOARDS = [
     floaters: [['space-kit', 'meteor_detailed', 6, 10], ['space-kit', 'craft_cargoA', 8, 2]],
   },
   {
-    id: 'coral', name: 'Coral Kingdom', tag: 'Hard · underwater', music: 'calm',
+    id: 'coral', name: 'Coral Kingdom', tag: 'Big · underwater', music: 'calm',
     blurb: 'A starfish-shaped reef with two shortcuts. Event tiles: the current sweeps you right up to the gem.',
     event: 'current', sky: 'underwater_tropical_000', fog: [0x23899f, 55, 200], base: 'seabed', under: true,
     grass: ['#e2cf98', '#cdb77c'], soil: '#b59c66', rock: '#6a8f8a',
@@ -99,7 +99,7 @@ export const BOARDS = [
     landmarks: [['pirate-kit', 'ship-wreck', 16, [0, -4]], [LF, 'Chest_01', 3.5, [8, -10]], [N, 'statue_head', 8, [-52, -10]], [N, 'statue_column', 9, [54, -14]], [N, 'statue_columnDamaged', 7, [0, -56]]],
   },
   {
-    id: 'castle', name: 'Castle Keep', tag: 'Hard · sky fortress', music: 'battle',
+    id: 'castle', name: 'Castle Keep', tag: 'Big · sky fortress', music: 'battle',
     blurb: 'Four courtyards around the keep, with diagonal moat paths. Event tiles: the Royal Decree splits everyone\'s coins evenly.',
     event: 'decree', sky: 'clear_day_cobalt_002', fog: [0xbcd2f6, 120, 340], base: 'sky',
     grass: ['#80d055', '#5fb443'], soil: '#a08868', rock: '#9a99a3',
@@ -115,7 +115,7 @@ export const BOARDS = [
       [LF, 'Pillar_01', 7, [-26, -26]], [N, 'statue_ring', 5, [54, -4]], [N, 'statue_obelisk', 7, [-54, -4]]],
   },
   {
-    id: 'speedway', name: 'Sunset Speedway', tag: 'Medium · race track', music: 'race',
+    id: 'speedway', name: 'Sunset Speedway', tag: 'Twisty · race track', music: 'race',
     blurb: 'A long oval with an infield shortcut. Event tiles: hop in a turbo kart and zoom 8 tiles ahead.',
     event: 'turbo', sky: 'golden_hour_peach_002', fog: [0xe8b7ad, 140, 400], base: 'land',
     grass: ['#88c955', '#68ad40'], soil: '#a88a5c', rock: '#8a7f70',

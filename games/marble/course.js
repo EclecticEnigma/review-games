@@ -19,11 +19,12 @@ const SCHEDULE = [
 ];
 
 /**
- * buildCourse({ laneCounts:[2..4 per fork], correct:[lane index per fork], seed })
+ * buildCourse({ laneCounts:[2..4 per fork], correct:[lane index per fork], seed, ramp, rails, slide })
+ * ramp: difficulty of the first and last fork (0-1 is the normal course). rails: side rails on the narrow parts too. slide: bumpers move (see slideBumpers).
  * -> { strands, forks, bumpers, checkpoints, gems, gaps, finish, start, length, themeAt, order }
  * A sample: { x,y,z, tx,ty,tz, rx,ry,rz, nx,ny,nz, hw, rail, surf(0 none,1 mud,2 boost,3 jump pad), s, lane, fork, th }
  */
-export function buildCourse({ laneCounts, correct, seed = 11 }) {
+export function buildCourse({ laneCounts, correct, seed = 11, ramp = [0, 1], rails = false, slide = false }) {
   const rnd = rng(seed);
   const strands = [], bumpers = [], checkpoints = [], forks = [], gaps = [], order = [];
   const T = { x: 0, y: 0, z: 0, yaw: 0, s: 0, hw: 7, strand: null };
@@ -56,7 +57,11 @@ export function buildCourse({ laneCounts, correct, seed = 11 }) {
   function bump(back, lat, r = 1.15) {
     const a = T.strand.samples, p = a[a.length - 1 - back], q = a[a.length - 2 - back];
     let tx = p.x - q.x, tz = p.z - q.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-    bumpers.push({ x: p.x - tz * lat, y: p.y, z: p.z + tx * lat, r, h: 2.2 });
+    addBumper(p, tx, tz, lat, r, 2.4);
+  }
+  /** lat: distance right of the track centre. Sliding bumpers swing `reach` either side of half that, so they never touch the rails. */
+  function addBumper(p, tx, tz, lat, r, reach) {
+    bumpers.push({ x: p.x - tz * lat, y: p.y, z: p.z + tx * lat, r, h: 2.2, ...(slide && { slide: { p, mid: lat / 2, reach, phase: bumpers.length * 1.9 } }) });
   }
 
   const CH = {
@@ -76,11 +81,11 @@ export function buildCourse({ laneCounts, correct, seed = 11 }) {
       run(8, { hw: 7, blend: 2, dy: -0.4, rail: false }); run(20, { hw: 7, dy: -0.4, rail: true }); run(6, { hw: 5.2, dy: -0.4 });
     },
     beam(d, sg) {
-      run(10, { hw: 5, dy: -1 }); run(36, { hw: 1.95 - d * 0.7, blend: 10, rail: false, turn: sg * d * 0.7, dy: -3 }); run(12, { hw: 5.5, blend: 8, rail: true });
+      run(10, { hw: 5, dy: -1 }); run(36, { hw: 1.95 - d * 0.7, blend: 10, rail: rails, turn: sg * d * 0.7, dy: -3 }); run(12, { hw: 5.5, blend: 8, rail: true });
     },
     zig(d, sg) {
       run(12, { hw: 5, dy: -1 });
-      for (let k = 0; k < 3; k++) { run(8, { hw: 2.9 - d * 0.5, blend: 6, rail: false, turn: sg * 0.7 * (k % 2 ? -1 : 1) * 0.7, dy: -1 }); run(12, { turn: sg * 0.7 * (k % 2 ? 1 : -1) * 0.7 * 2, dy: -1.5 }); }
+      for (let k = 0; k < 3; k++) { run(8, { hw: 2.9 - d * 0.5, blend: 6, rail: rails, turn: sg * 0.7 * (k % 2 ? -1 : 1) * 0.7, dy: -1 }); run(12, { rail: rails, turn: sg * 0.7 * (k % 2 ? 1 : -1) * 0.7 * 2, dy: -1.5 }); }
       run(8, { turn: 0, hw: 5.5, blend: 6, rail: true });
     },
   };
@@ -94,7 +99,7 @@ export function buildCourse({ laneCounts, correct, seed = 11 }) {
 
   for (let f = 0; f < forkCount; f++) {
     if (f === 0 || themeOf(f) !== themeOf(f - 1)) themeStarts.push(T.s);
-    const d = f / Math.max(1, forkCount - 1), [c1, c2] = SCHEDULE[f % SCHEDULE.length];
+    const d = ramp[0] + (ramp[1] - ramp[0]) * f / Math.max(1, forkCount - 1), [c1, c2] = SCHEDULE[f % SCHEDULE.length];
     cp(); CH[c1](d, sg *= -1);
     run(10, { hw: 5.4, blend: 6, dy: -0.5, rail: true }); cp();
     run(24, { hw: 5.4, dy: -1 });
@@ -124,9 +129,10 @@ export function buildCourse({ laneCounts, correct, seed = 11 }) {
       info.lanes.push({ strand: st, good, hw });
       const arch = st.samples[Math.round(0.32 * L) - 16];
       info.lanes[i].arch = arch;
+      info.lanes[i].sway = (arch.x - A.x) * rx + (arch.z - A.z) * rz - off0 * sstep(0.14, 0.38, 0.32); // how far the arch sits right of its even spacing
       if (!good) {
         const a = st.samples;
-        for (const [u, sd] of [[52, 1], [64, -1], [76, 1]]) { const p = a[u - 16], q = a[u - 17]; let tx = p.x - q.x, tz = p.z - q.z; const l = Math.hypot(tx, tz); tx /= l; tz /= l; bumpers.push({ x: p.x - tz * sd * 0.8, y: p.y, z: p.z + tx * sd * 0.8, r: 0.8, h: 2.2 }); }
+        for (const [u, sd] of [[52, 1], [64, -1], [76, 1]]) { const p = a[u - 16], q = a[u - 17]; let tx = p.x - q.x, tz = p.z - q.z; const l = Math.hypot(tx, tz); tx /= l; tz /= l; addBumper(p, tx, tz, sd * 0.8, 0.8, 1.4); }
       }
     }
     // exit plaza (main continues)
@@ -190,6 +196,11 @@ function finalize(st, themeAt) {
     c.nx = nx0 * cb - rx * sb; c.ny = ny0 * cb; c.nz = nz0 * cb - rz * sb;
     c.bank = b; c.th = themeAt(c.s);
   }
+}
+
+/** Move the sliding bumpers to where they are at time t (seconds). Does nothing on a course without them. */
+export function slideBumpers(bumpers, t) {
+  for (const b of bumpers) if (b.slide) { const { p, mid, reach, phase } = b.slide, lat = mid + reach * Math.sin(t * 1.2 + phase); b.x = p.x + p.rx * lat; b.y = p.y + p.ry * lat; b.z = p.z + p.rz * lat; }
 }
 
 // ---------------------------------------------------------------- physics

@@ -1,6 +1,6 @@
 // Lane Legends: endless 3-lane temple runner. Run through the answer arch that matches the question.
 import { THREE, createWorld, model, fit, animate, createInput, createParticles, textPlane, damp, clamp, rand, pick, shake, shakeUpdate, thumb } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride } from '../../shared/quiz.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, CHARACTERS, characterOptions, ride, byLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -9,6 +9,8 @@ const GATE_COOLDOWN = +(params.get('cd') || 9);   // seconds after one question 
 const LANE = 3.2, CH = 80, NCH = 5;
 const ROWS = [10, 30, 50, 70];
 const LANE_COLORS = ['#c92a3b', '#2468d6', '#1f9a4f'];
+// What the picked level changes. Set after the start screen; the first stretch of path is built before that, the same for everyone.
+let DIFF = { base: 19, gain: 14, ramp: 140, rows: 30, lives: 3, pickup: 0.12, answers: 3, roll: false };
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 const world = createWorld({ sky: [0x2a2f7a, 0xff9a62], fog: [0xf2a074, 45, 240], shadowSize: 30, bloom: { strength: 0.5, radius: 0.6, threshold: 0.9 }, exposure: 1.0, fov: 62 });
@@ -176,6 +178,23 @@ function addObs(c, lane, d, kind) {
   if (kind === 'log') o.rotation.y = rand(-0.12, 0.12);
   obstacles.push({ kind, x, z: c.z0 - d, hd: sp.hd, y0: 0, y1: sp.y1, obj: o, chunk: c });
 }
+// Hard: a log that rolls back and forth between two lanes. The third lane is always open, and it can be jumped.
+const rollMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+const rollShape = (() => { // double arrow painted on the path: shows where the log travels
+  const s = new THREE.Shape(), P2 = [[-3, 0], [-2.1, 0.9], [-2.1, 0.35], [2.1, 0.35], [2.1, 0.9], [3, 0], [2.1, -0.9], [2.1, -0.35], [-2.1, -0.35], [-2.1, -0.9]];
+  P2.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); return new THREE.ShapeGeometry(s);
+})();
+// Dark bark with pale stripes (so the rolling shows) and pale cut ends.
+const barkTex = canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#5b2f16'; g.fillRect(0, 0, w, h); g.fillStyle = '#e9c48c'; for (const x of [4, 68]) g.fillRect(x, 0, 14, h); });
+const cutTex = canvasTex(64, 64, g => { g.fillStyle = '#f0d3a0'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#8a4b22'; g.lineWidth = 4; for (const q of [8, 18, 29]) { g.beginPath(); g.arc(32, 32, q, 0, 7); g.stroke(); } });
+const rollGeo = new THREE.CylinderGeometry(0.52, 0.52, 2.7, 14).rotateX(Math.PI / 2), barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.9 }), cutMat = new THREE.MeshStandardMaterial({ map: cutTex, roughness: 0.9 });
+function addRoller(c, mid, d) {
+  const x0 = (mid - 1) * LANE, o = new THREE.Group(), spin = new THREE.Mesh(rollGeo, [barkMat, cutMat, cutMat]);
+  spin.position.y = 0.52; spin.castShadow = true; o.add(spin);
+  o.position.set(x0, 0, -d); c.dyn.add(o);
+  for (const dz of [2.6, 7]) { const arrow = new THREE.Mesh(rollShape, rollMat); arrow.rotation.x = -Math.PI / 2; arrow.position.set(x0, 0.07, -d + dz); c.dyn.add(arrow); }
+  obstacles.push({ kind: 'log', x: x0, z: c.z0 - d, hd: 1.35, hw: 1.05, y0: 0, y1: 1.05, obj: o, chunk: c, roll: { x0, spin, ph: rand(0, 6.28) } });
+}
 // ---------- coins & pickups ----------
 function addCoin(c, lane, d, y) { coins.push({ x: (lane - 1) * LANE, y, z: c.z0 - d, c }); }
 function coinLine(c, lane, d0, d1, y = 0.55) { if (d1 - d0 < 5) return; for (let d = d0; d <= d1; d += 2.2) addCoin(c, lane, d, y); }
@@ -190,8 +209,9 @@ function addPickup(c, lane, d) {
 
 // ---------- row patterns ----------
 function pickPattern(n) {
-  const dif = Math.min(1, n / 30);
+  const dif = Math.min(1, n / DIFF.rows);
   const w = n < 4 ? { block1: 4, lows3: 1.5, gap1: 1.5 } : { block1: 3, block2: 2 + 2 * dif, lows3: 1.5, gate1: 1 + dif, gate3: 1, gap1: 1.2, gap2: 0.5 + dif, gap3: 0.4 + dif };
+  if (DIFF.roll && n >= 4) w.roll = 2.5 + 2 * dif;
   let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
   for (const [k, v] of Object.entries(w)) { r -= v; if (r <= 0) return k; }
   return 'block1';
@@ -203,6 +223,7 @@ function applyPattern(c, d, kind) {   // returns lanes that can be passed withou
     case 'block1': addObs(c, L[0], d, blk()); return [L[1], L[2]];
     case 'block2': addObs(c, L[0], d, blk()); addObs(c, L[1], d, Math.random() < 0.5 ? pick(BLOCKS) : blk()); return [L[2]];
     case 'lows3': for (let l = 0; l < 3; l++) addObs(c, l, d, pick(LOWS)); coinArc(c, L[0], d, 10); return [];
+    case 'roll': { const free = pick([0, 2]); addRoller(c, free ? 0.5 : 1.5, d); return [free]; }
     case 'gate1': addObs(c, L[0], d, 'gate'); return [L[1], L[2]];
     case 'gate3': for (let l = 0; l < 3; l++) addObs(c, l, d, 'gate'); return [];
     case 'gap1': addObs(c, L[0], d, 'river'); return [L[1], L[2]];
@@ -216,7 +237,7 @@ function applyPattern(c, d, kind) {   // returns lanes that can be passed withou
 let pendingGate = false, gatesMade = 0, endZone = false, activeGate = null, finishZ = null, gateTimer = -4;
 function makeGateQuestion() {
   const qq = quiz.next(), right = qq.choices[qq.answer];
-  const wrong = shuffle(qq.choices.filter((_, i) => i !== qq.answer)).slice(0, 2);
+  const wrong = shuffle(qq.choices.filter((_, i) => i !== qq.answer)).slice(0, DIFF.answers - 1);
   const choices = shuffle([right, ...wrong]);
   return { qq, right, choices, correct: choices.indexOf(right) };
 }
@@ -272,7 +293,7 @@ function genChunk(c, z0, n) {
     const free = applyPattern(c, d, pickPattern(n));
     const lane = free.length ? pick(free) : pick([0, 1, 2]);
     if (free.length) coinLine(c, lane, d + 5, Math.min(d + 15, limit));
-    if (Math.random() < 0.12 && i < rows.length - 1) addPickup(c, free.length ? pick(free) : 1, d + 10);
+    if (Math.random() < DIFF.pickup && i < rows.length - 1) addPickup(c, free.length ? pick(free) : 1, d + 10);
   });
   if (gateD) coinLine(c, 1, 22, gateD - 8);
 }
@@ -392,8 +413,12 @@ function updateWorld(dt, t) {
   if (state === 'run' && !activeGate && !pendingGate && gatesMade < TOTAL_Q) { gateTimer += dt; if (gateTimer > GATE_COOLDOWN) pendingGate = true; }
   if (activeGate && !activeGate.done) {
     const dist = P.z - activeGate.z;
-    if (!activeGate.shown && dist < 200) { activeGate.shown = true; quiz.prompt(activeGate.gq.qq); sfx('power'); }
+    if (!activeGate.shown && dist < 200) { activeGate.shown = true; quiz.prompt({ q: activeGate.gq.qq.q, choices: activeGate.gq.choices }, { choices: true, colors: activeGate.lanes.map(l => LANE_COLORS[l]) }); sfx('power'); }
     if (dist <= 0 && state === 'run') answerGate(activeGate);
+  }
+  for (const o of obstacles) if (o.roll) {
+    const x = o.roll.x0 + Math.sin(t * 1.9 + o.roll.ph) * LANE / 2;
+    o.roll.spin.rotation.z -= (x - o.x) / 0.52; o.x = o.obj.position.x = x;
   }
   // coins
   const magnet = P.magnetT > 0;
@@ -423,7 +448,7 @@ function updateWorld(dt, t) {
 function updatePlayer(dt, t) {
   const running = state === 'run';
   // speed
-  const base = 19 + 14 * (1 - Math.exp(-elapsed / 140));
+  const base = DIFF.base + DIFF.gain * (1 - Math.exp(-elapsed / DIFF.ramp));
   let target = running ? (base + (P.boostT > 0 ? 11 : 0)) * (P.stumbleT > 0 ? 0.55 : 1) : state === 'countdown' ? 0 : 0;
   P.speed = damp(P.speed, target, running ? 3 : 1.6, dt);
   P.z -= P.speed * dt; P.dist += P.speed * dt;
@@ -452,7 +477,7 @@ function updatePlayer(dt, t) {
   if (running) {
     const h = sliding ? 0.85 : 1.75, y0 = P.y + 0.12, y1 = P.y + h;
     for (const o of obstacles) {
-      if (o.dead || Math.abs(o.z - P.z) > o.hd + 0.4 || Math.abs(o.x - P.x) > 1.25 + 0.3) continue;
+      if (o.dead || Math.abs(o.z - P.z) > o.hd + 0.4 || Math.abs(o.x - P.x) > (o.hw ?? 1.25 + 0.3)) continue;
       if (y0 < o.y1 && y1 > o.y0) {
         if (o.kind === 'river' && P.boostT > 0) continue;
         if (P.boostT > 0 && o.kind !== 'river') smash(o); else if (P.inv <= 0) hurt(o.kind);
@@ -496,7 +521,7 @@ function updateCamera(dt, t) {
 }
 
 function updateHud() {
-  hud('lives', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.lives)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, 3 - P.lives)));
+  hud('lives', '<i class="rg-heart"></i>'.repeat(Math.max(0, P.lives)) + '<i class="rg-heart off"></i>'.repeat(Math.max(0, DIFF.lives - P.lives)));
   hud('coins', `Coins ${P.coins}`);
   hud('dist', `Distance ${Math.round(P.dist)} m`);
   const mult = Math.min(1 + quiz.stats.streak, 8);
@@ -533,7 +558,7 @@ world.onUpdate((dt, t) => {
 
 // ---------- boot ----------
 window.DBG = {
-  P, world, chunks, obstacles: () => obstacles, coins, quiz,
+  P, world, chunks, get DIFF() { return DIFF; }, obstacles: () => obstacles, coins, quiz,
   get state() { return state; }, get gate() { return activeGate; },
   askNow() { pendingGate = true; }, setLives(n) { P.lives = n; }, godmode() { P.inv = 1e9; },
   fastForward(sec) { elapsed += sec; }, finishNow() { finishZ = P.z - 5; },
@@ -548,9 +573,19 @@ world.start();
 const picked = await showIntro({
   pickers: [{ game: 'runner', slot: 'runner', label: 'Choose your runner', options: characterOptions(thumb) }],
   title: 'Lane Legends', tagline: 'Sprint through the jungle temple. Run through the right answer arch!', music: 'adventure', color: '#ffb020',
-  howto: ['Dodge logs, rocks and crates: <b>jump</b> over low ones, <b>slide</b> under gates, swerve around tall blocks', 'Every ~15 seconds a question appears: run through the <b>arch with the right answer</b>', 'Right answer = boost, smash-through speed and a coin shower. Wrong = stumble', 'You have 3 lives. Reach the finish line after ' + TOTAL_Q + ' questions!'],
+  howto: ['Dodge logs, rocks and crates: <b>jump</b> over low ones, <b>slide</b> under gates, swerve around tall blocks', 'Every ~15 seconds a question appears: run through the <b>arch with the right answer</b>', 'Right answer = boost, smash-through speed and a coin shower. Wrong = stumble', 'Reach the finish line after ' + TOTAL_Q + ' questions before your hearts run out'],
   controls: ['<b>← → / A D</b> change lane', '<b>↑ / W / Space</b> jump', '<b>↓ / S</b> slide (or drop fast in the air)', '<b>Touch:</b> swipe any direction'],
+  levels: {
+    easy: 'Slower run, 5 hearts, and 2 answers to choose from.',
+    medium: 'The run speeds up as you go. 3 hearts.',
+    hard: 'Fast from the start, 3 hearts, and logs that <b>roll between two lanes</b>: jump them or take the open lane.',
+  },
 });
+DIFF = byLevel(
+  { base: 16, gain: 8, ramp: 180, rows: 60, lives: 5, pickup: 0.2, answers: 2, roll: false },
+  DIFF,
+  { base: 23, gain: 11, ramp: 70, rows: 15, lives: 3, pickup: 0.1, answers: 3, roll: true });
+P.lives = DIFF.lives;
 if (picked.runner !== runnerId) { await setRunner(picked.runner); setAnim('idle'); }
 state = 'countdown';
 camera.position.set(0, 4.4, P.z + 8.8);

@@ -16,12 +16,12 @@
   @keyframes lowpulse { to { box-shadow: 0 0 22px #ff5d5d; border-color: #ff5d5d; } }
   #special { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 10; font-weight: 900; font-size: 18px; padding: 6px 16px; border-radius: 999px; background: rgba(16,20,38,.8); border: 2px solid var(--c, #ffd34d); color: var(--c, #ffd34d); display: none; text-shadow: 0 2px 0 rgba(0,0,0,.4); animation: rg-pop .35s; }
   .cbtn { position: fixed; bottom: 18px; z-index: 11; width: 120px; height: 62px; border-radius: 18px; border: 2px solid rgba(255,255,255,.25); background: rgba(16,20,38,.7); color: #fff; font: 900 17px system-ui; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; position: fixed; overflow: hidden; }
-  .cbtn small { display: block; font-size: 12px; opacity: .6; }
+  .cbtn small { display: block; font-size: 12px; opacity: .9; }
   .cbtn::after { content: ''; position: absolute; left: 0; bottom: 0; height: 100%; width: calc(var(--cd, 0) * 100%); background: rgba(0,0,0,.55); pointer-events: none; }
   .cbtn.glow { border-color: #ffd34d; box-shadow: 0 0 22px #ffb020; background: rgba(120,70,10,.8); }
   #fireL { left: calc(50% - 290px); } #fireR { left: calc(50% + 170px); }
   #reload { position: fixed; bottom: 18px; left: calc(50% + 300px); z-index: 11; width: 100px; height: 62px; border-radius: 18px; border: 2px solid #5db8ff; background: rgba(16,40,70,.8); color: #fff; font: 900 16px system-ui; cursor: pointer; touch-action: none; }
-  #reload small { display: block; font-size: 12px; opacity: .6; }
+  #reload small { display: block; font-size: 12px; opacity: .9; }
   #reload.pulse { animation: lowpulse .5s infinite alternate; }
   #arrow { position: fixed; left: 50%; top: 50%; width: 0; height: 0; z-index: 9; pointer-events: none; display: none; }
   #arrow::before { content: ''; position: absolute; left: -18px; top: -22px; border-left: 18px solid transparent; border-right: 18px solid transparent; border-bottom: 40px solid #ff6b5d; filter: drop-shadow(0 0 6px #000); }
@@ -30,6 +30,10 @@
   @media (max-width: 900px) {
     #fireL { left: auto; right: 150px; bottom: 100px; } #fireR { left: auto; right: 14px; bottom: 100px; } #reload { left: auto; right: 14px; bottom: 18px; }
     #minimap { width: 110px; height: 110px; top: 60px; right: 8px; } #ammo { bottom: 8px; transform: translateX(-50%) scale(.8); }
+  }
+  @media (max-width: 640px) { /* clear of the joystick (154px wide) and RELOAD */
+    .cbtn { width: 104px; font-size: 15px; } #fireL { right: 126px; }
+    #ammo { bottom: 172px; } #special { bottom: 218px; white-space: nowrap; }
   }
 </style>
 </head>

@@ -20,8 +20,8 @@ const QS = new URLSearchParams(location.search);
 const LADDER = [
 // Every level keeps tone mapping + colour grade (cheap, one pass): games use over-bright toneMapped:false glow colours
 // that clip to white without it. Levels only add resolution, edge smoothing (msaa), shadows, bloom and AO.
-  { scale: 0.75, msaa: 0 },                                          // 0 three-quarter resolution (lower looks blocky), no shadows
-  { scale: 1, msaa: 0 },                                             // 1
+  { scale: 0.75, msaa: 0 },                                          // 0 no shadows
+  { scale: 0.75, msaa: 0, shadows: 1024 },                           // 1 three-quarter resolution (lower looks blocky), no edge smoothing
   { scale: 1, msaa: 2, shadows: 1024 },                              // 2 sun shadows, smooth edges
   { scale: 1, msaa: 2, shadows: 1024, bloom: true },                 // 3 glow
   { scale: 1.5, msaa: 4, shadows: 2048, bloom: true },               // 4 sharper on hi-dpi screens, finer shadows
@@ -35,6 +35,8 @@ const PINNED = /^\d$/.test(qArg ?? '') ? Math.min(+qArg, TOP) : null;
 let saved = null; try { saved = +localStorage.getItem(GFX_KEY); } catch {}
 const START = PINNED ?? (GFX.some(([n]) => n === saved) ? saved : GFX[0][0]);
 const LOW = START < 2;
+/** True when the computer asks for less motion: no shake, no zoom kicks. */
+export const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Uniform for custom point shaders: gl_PointSize = size * K * uPx / -mv.z. Tracks the drawing-buffer height so points keep
  *  the same on-screen size at every quality level (they were tuned on a 2296 px tall buffer). */
@@ -54,7 +56,7 @@ const LOOKS = {
   fishing: { sat: 1.1, contrast: 1.07, lift: [0.97, 1.0, 1.04], gain: [1.08, 1.02, 0.92], vig: 0.35, clouds: 0.9 },
   sky:     { sat: 1.08, contrast: 1.04, lift: [0.98, 1.0, 1.04], gain: [1.03, 1.01, 0.97], vig: 0.22, clouds: 1.0 },
 };
-const SLUG = (location.pathname.match(/games\/([a-z0-9-]+)\//) || [])[1];
+const SLUG = (location.pathname.match(/\/games\/([a-z0-9-]+)\//) || [])[1];
 const DEFAULT_LOOK = { sat: 1.08, contrast: 1.06, lift: [1, 1, 1.03], gain: [1.03, 1.0, 0.97], vig: 0.3, clouds: 0.8 };
 
 const GradeShader = {
@@ -85,6 +87,7 @@ export function createWorld(opts = {}) {
   // No canvas antialias: everything renders through the composer, which does its own MSAA per level.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
+  renderer.debug.checkShaderErrors = false; // waiting for the check froze play each time a new material or graphics level appeared
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = opts.exposure ?? 0.95;
 
@@ -95,6 +98,7 @@ export function createWorld(opts = {}) {
 
   const camera = new THREE.PerspectiveCamera(opts.fov ?? 60, innerWidth / innerHeight, 0.1, opts.far ?? 1500);
   camera.position.set(0, 8, 14);
+  const restFov = camera.fov;
 
   const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x5a4a3a, 0.9);
   scene.add(hemi);
@@ -145,11 +149,13 @@ export function createWorld(opts = {}) {
     renderer.setSize(innerWidth, innerHeight);
     pointScale.value = innerHeight * renderer.getPixelRatio() / 2296;
     const shadows = !!L.shadows && opts.shadows !== false;
-    if (shadows !== renderer.shadowMap.enabled) {
-      renderer.shadowMap.enabled = sun.castShadow = shadows;
+    if (shadows && !renderer.shadowMap.enabled) {
+      renderer.shadowMap.enabled = sun.castShadow = true;
       renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone in this three.js
       scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
     }
+    // Dropping shadows only fades them out and stops drawing them: switching them off rebuilds every material mid-game (a 0.2-3 s freeze).
+    sun.shadow.intensity = shadows ? 1 : 0; sun.shadow.autoUpdate = shadows;
     if (shadows && sun.shadow.mapSize.x !== L.shadows) { sun.shadow.mapSize.setScalar(L.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     if (!composer || L.msaa !== prev.msaa || L.bloom !== prev.bloom || L.ao !== prev.ao || L.scale !== prev.scale) { composer?.dispose(); composer = buildComposer(L); }
     if (world) { world.level = n; world.composer = composer; }
@@ -209,6 +215,7 @@ export function createWorld(opts = {}) {
         const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(raw, 0.05); last = now;
         const cpu0 = performance.now();
         if (!world.paused) { world.time += dt; for (const fn of updates) fn(dt, world.time); }
+        if (CALM && camera.fov > restFov) { camera.fov = restFov; camera.updateProjectionMatrix(); } // zoom kicks only ever widen the view
         sky.position.copy(camera.position);
         const su = sky.material.uniforms; // a game may swap in its own sky material (Cannon Cove) without these
         su.sunDir?.value.copy(sun.position).sub(sun.target.position).normalize();
@@ -472,7 +479,7 @@ export function follow(cam, pos, offset, look, dt, rate = 5) {
 
 /** Simple screen shake: call shake(0.5) then shakeUpdate(camera, dt) after camera moves. */
 let shakeAmt = 0;
-export const shake = a => { shakeAmt = Math.max(shakeAmt, a); };
+export const shake = a => { if (!CALM) shakeAmt = Math.max(shakeAmt, a); };
 export function shakeUpdate(cam, dt) {
   if (shakeAmt <= 0) return;
   cam.position.x += (Math.random() - 0.5) * shakeAmt; cam.position.y += (Math.random() - 0.5) * shakeAmt;

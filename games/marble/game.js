@@ -1,9 +1,9 @@
 // Marble Rush: roll a glass marble down a twisting sky course. Forks in the track are the questions:
 // roll under the arch with the right answer to hit a boost pad and a gem shower. Wrong lanes are muddy and bumpy.
-import { THREE, createWorld, model, fit, createInput, createParticles, textPlane, damp, clamp, lerp, rand, pick, shake, shakeUpdate } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, countdown, ride } from '../../shared/quiz.js';
+import { THREE, createWorld, model, fit, createInput, createParticles, textPlane, damp, clamp, lerp, rand, pick, preload, shake, shakeUpdate } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, countdown, ride, byLevel, getLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
-import { buildCourse, createPhysics, R } from './course.js';
+import { buildCourse, createPhysics, slideBumpers, R } from './course.js';
 
 const FORKS = clamp(+(new URLSearchParams(location.search).get('forks') || 14), 1, 14);
 const H = 1 / 120;                // fixed physics step
@@ -29,15 +29,30 @@ const fx = createParticles(world, 1400);
 const quiz = createQuiz(world);
 
 // ---------- questions -> course ----------
-const questions = Array.from({ length: FORKS }, () => {
-  const q = quiz.next();
-  if (q.choices.length > 4) { const keep = [q.answer, ...q.choices.map((_, i) => i).filter(i => i !== q.answer).slice(0, 3)].sort(); q.answer = keep.indexOf(q.answer); q.choices = keep.map(i => q.choices[i]); }
-  return q;
-});
-const course = buildCourse({ laneCounts: questions.map(q => q.choices.length), correct: questions.map(q => q.answer), seed: 11 });
-const ph = createPhysics(course);
-const ball = ph.newBall(course.start, 0);
-const cps = course.checkpoints;
+// Built once behind the start card, and again after Start if the level or the question set (class room host) changed.
+let questions, course, ph, ball, cps, mainSamples, root, glows, builtLevel, builtSet;
+async function buildAll() {
+  root?.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); });
+  root?.removeFromParent();
+  root = new THREE.Group(); scene.add(root);
+  builtLevel = getLevel(); builtSet = quiz.set;
+  questions = Array.from({ length: FORKS }, () => {
+    const q = quiz.next();
+    if (q.choices.length > 4) { const keep = [q.answer, ...q.choices.map((_, i) => i).filter(i => i !== q.answer).slice(0, 3)].sort(); q.answer = keep.indexOf(q.answer); q.choices = keep.map(i => q.choices[i]); }
+    return q;
+  });
+  course = buildCourse({ laneCounts: questions.map(q => q.choices.length), correct: questions.map(q => q.answer), seed: 11, ramp: byLevel([0, 0.4], [0, 1], [0.4, 1.2]), rails: byLevel(true, false, false), slide: byLevel(false, false, true) });
+  ph = createPhysics(course);
+  ball = ph.newBall(course.start, 0);
+  cps = course.checkpoints;
+  mainSamples = course.order.flatMap(st => st.samples);
+  seed = 12345; islands.length = spinners.length = 0;
+  glows = buildTrack();
+  buildBumpers(); buildArches(); buildGems(); buildClouds();
+  await buildScenery();
+  await buildFlags();
+  spinners.push(...await buildFinish(), ...await buildStartCoins());
+}
 const LANE_COL = [0xff5d73, 0x4dc8ff, 0xffd34d, 0x7dff8a];
 
 // ---------- track meshes (one draw call for the surface, one for rails) ----------
@@ -136,8 +151,8 @@ function buildTrack() {
     }
   }
   const trackMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6 });
-  const t = geoMesh(top, trackMat); t.receiveShadow = true; t.castShadow = true; scene.add(t);
-  const r = geoMesh(rails, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.1, emissive: 0x222233, envMapIntensity: 0.8 })); r.castShadow = true; r.receiveShadow = true; scene.add(r);
+  const t = geoMesh(top, trackMat); t.receiveShadow = true; t.castShadow = true; root.add(t);
+  const r = geoMesh(rails, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.1, emissive: 0x222233, envMapIntensity: 0.8 })); r.castShadow = true; r.receiveShadow = true; root.add(r);
   const chev = (c1, c2) => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
@@ -148,54 +163,80 @@ function buildTrack() {
   const glow = (g, tex, tint) => {
     if (!g.pos.length) return null;
     const m = geoMesh(g, new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, color: tint }));
-    m.renderOrder = 2; scene.add(m); return m;
+    m.renderOrder = 2; root.add(m); return m;
   };
   return { boost: glow(boost, chev('#ffe14d', '#fff'), new THREE.Color(1.8, 1.6, 0.6)), pad: glow(pads, chev('#ff4fa3', '#ffd0ec'), new THREE.Color(1.8, 0.9, 1.4)) };
 }
-const glows = buildTrack();
 
 // ---------- bumpers ----------
-{
+let bumperMesh, capMesh;
+const dummy = new THREE.Object3D();
+function buildBumpers() {
   const n = course.bumpers.length;
-  if (n) {
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d');
-    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#ff4f8b'; g.fillRect(0, i * 16, 64, 16); }
-    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 20); geo.translate(0, 0.5, 0);
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: tx, roughness: 0.3, emissive: 0x331122 }), n);
-    const o = new THREE.Object3D();
-    course.bumpers.forEach((b, i) => { o.position.set(b.x, b.y - 0.1, b.z); o.scale.set(b.r, b.h, b.r); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
-    im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
-    const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0x664400, roughness: 0.3 }), n);
-    course.bumpers.forEach((b, i) => { o.position.set(b.x, b.y - 0.1 + b.h, b.z); o.scale.set(b.r, b.r * 0.8, b.r); o.updateMatrix(); caps.setMatrixAt(i, o.matrix); });
-    caps.frustumCulled = false; scene.add(caps);
-  }
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d');
+  for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#ff4f8b'; g.fillRect(0, i * 16, 64, 16); }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 20); geo.translate(0, 0.5, 0);
+  bumperMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: tx, roughness: 0.3, emissive: 0x331122 }), n);
+  bumperMesh.castShadow = bumperMesh.receiveShadow = true; bumperMesh.frustumCulled = false; root.add(bumperMesh);
+  capMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0x664400, roughness: 0.3 }), n);
+  capMesh.frustumCulled = false; root.add(capMesh);
+  slideBumpers(course.bumpers, 0);
+  placeBumpers();
+  if (course.bumpers[0]?.slide) buildSlots();
+}
+function placeBumpers() {
+  dummy.rotation.set(0, 0, 0);
+  course.bumpers.forEach((b, i) => {
+    dummy.position.set(b.x, b.y - 0.1, b.z); dummy.scale.set(b.r, b.h, b.r); dummy.updateMatrix(); bumperMesh.setMatrixAt(i, dummy.matrix);
+    dummy.position.y += b.h; dummy.scale.set(b.r, b.r * 0.8, b.r); dummy.updateMatrix(); capMesh.setMatrixAt(i, dummy.matrix);
+  });
+  bumperMesh.instanceMatrix.needsUpdate = capMesh.instanceMatrix.needsUpdate = true;
+}
+/** Hard: a dark slot with arrow ends on the track shows how far each bumper slides. */
+function buildSlots() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(24,18,48,.85)'; g.beginPath(); g.roundRect(2, 12, 252, 40, 20); g.fill();
+  g.strokeStyle = '#ffd34d'; g.lineWidth = 7; g.lineCap = g.lineJoin = 'round';
+  for (const [x, d] of [[26, 1], [230, -1]]) { g.beginPath(); g.moveTo(x + 9 * d, 21); g.lineTo(x - 3 * d, 32); g.lineTo(x + 9 * d, 43); g.stroke(); }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+  const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false }), course.bumpers.length);
+  const m = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+  course.bumpers.forEach(({ r, slide: { p, mid, reach } }, i) => {
+    X.set(p.rx, p.ry, p.rz); Y.set(p.nx, p.ny, p.nz); Z.crossVectors(X, Y);
+    m.makeBasis(X.multiplyScalar(2 * (reach + r)), Y, Z.multiplyScalar(1.7)).setPosition(...P(p, mid, 0.05, [0, 0, 0]));
+    im.setMatrixAt(i, m);
+  });
+  im.frustumCulled = false; im.renderOrder = 1; root.add(im);
 }
 
 // ---------- fork arches with answer labels ----------
-const arches = [];
-course.forks.forEach((fk, f) => {
+const buildArches = () => course.forks.forEach((fk, f) => {
   const q = questions[f];
   fk.lanes.forEach((ln, i) => {
     const c = ln.arch, hw = ln.hw, colr = LANE_COL[i % 4], g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: colr, emissive: colr, emissiveIntensity: 0.55, roughness: 0.3 });
     for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 6.4, 12), mat); post.position.set(s * (hw + 0.2), 3.1, 0); post.castShadow = true; g.add(post); }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 1.2, 0.6, 0.6), mat); bar.position.y = 6.3; g.add(bar);
-    const label = textPlane(q.choices[i], 8, { w: 512, h: 256, bg: 'rgba(18,20,46,0.88)', border: '#' + colr.toString(16).padStart(6, '0'), font: 'bold 64px system-ui' });
-    label.position.set(0, 9.0, 0); label.rotation.y = Math.PI; g.add(label);
+    const label = textPlane(q.choices[i], 7.8, { w: 512, h: 256, bg: 'rgba(18,20,46,0.88)', border: '#' + colr.toString(16).padStart(6, '0'), font: 'bold 64px system-ui' });
+    label.position.set(ln.sway, 9.0, 0); label.rotation.y = Math.PI; g.add(label);
     g.position.set(c.x, c.y, c.z); g.rotation.y = Math.atan2(c.tx, c.tz);
-    scene.add(g); arches.push(g);
+    root.add(g);
   });
 });
 
 // ---------- gems ----------
 const GEMC = [0xff5d9e, 0x4dd7ff, 0xffd34d, 0xa78bff];
-const gems = course.gems, gemGot = new Uint8Array(gems.length);
-const gemMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), gems.length);
-gemMesh.material.color.setScalar(1.7); gemMesh.frustumCulled = false;
-gems.forEach((g, i) => { gemMesh.setColorAt(i, col.set(g.shower ? 0xffd34d : GEMC[i % 4])); });
-scene.add(gemMesh);
-const dummy = new THREE.Object3D();
+let gems, gemGot, gemMesh;
+function buildGems() {
+  gems = course.gems; gemGot = new Uint8Array(gems.length);
+  gemMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), gems.length);
+  gemMesh.material.color.setScalar(1.7); gemMesh.frustumCulled = false;
+  gems.forEach((g, i) => { gemMesh.setColorAt(i, col.set(g.shower ? 0xffd34d : GEMC[i % 4])); });
+  gems.forEach((g, i) => { dummy.position.set(g.x, g.y, g.z); dummy.rotation.set(0, i, 0); dummy.scale.setScalar(g.shower ? 1.15 : 1); dummy.updateMatrix(); gemMesh.setMatrixAt(i, dummy.matrix); });
+  root.add(gemMesh);
+}
 function updateGems(t, bx, by, bz) {
   let got = 0, dirty = false;
   for (let i = 0; i < gems.length; i++) {
@@ -210,19 +251,23 @@ function updateGems(t, bx, by, bz) {
   if (dirty) gemMesh.instanceMatrix.needsUpdate = true;
   return got;
 }
-gems.forEach((g, i) => { dummy.position.set(g.x, g.y, g.z); dummy.rotation.set(0, i, 0); dummy.scale.setScalar(g.shower ? 1.15 : 1); dummy.updateMatrix(); gemMesh.setMatrixAt(i, dummy.matrix); });
 
 // ---------- marble ----------
 const marble = new THREE.Group();
 const glassMat = new THREE.MeshPhysicalMaterial({
   color: 0xffffff, roughness: 0.03, metalness: 0, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2,
-  transmission: world.low ? 0 : 1, thickness: 0.9, attenuationColor: new THREE.Color(0xff9ad5), attenuationDistance: 2.2,
-  transparent: world.low, opacity: world.low ? 0.45 : 1,
+  thickness: 0.9, attenuationDistance: 2.2,
 });
 const glass = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), glassMat); glass.castShadow = true;
 const MARBLES = [['ff9ad5', 'Rose'], ['6fc8ff', 'Ocean'], ['8dff7a', 'Lime'], ['ffcf4d', 'Gold'], ['b48cff', 'Violet'], ['ff7a4d', 'Ember'], ['ffffff', 'Clear']];
-// Tint: through-glass colour in full quality; low quality (no transmission) tints the see-through surface instead.
-const setMarble = hex => { glassMat.attenuationColor.set('#' + hex); if (world.low) glassMat.color.set('#' + hex); };
+// Real glass draws the whole scene twice, so only High and Max graphics use it; Standard tints a see-through surface instead.
+const wantGlass = () => world.level >= 3;
+let marbleHex, realGlass;
+function setMarble(hex) {
+  marbleHex = hex; realGlass = wantGlass();
+  glassMat.attenuationColor.set('#' + hex); glassMat.color.set(realGlass ? '#ffffff' : '#' + hex);
+  glassMat.transmission = realGlass ? 1 : 0; glassMat.transparent = !realGlass; glassMat.opacity = realGlass ? 1 : 0.45; glassMat.needsUpdate = true;
+}
 setMarble(ride('marble', 'color', MARBLES.map(m => m[0])));
 const swirl = (() => {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
@@ -237,32 +282,30 @@ const shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.M
 shadowBlob.rotation.x = -Math.PI / 2; scene.add(shadowBlob);
 
 // ---------- scenery: clouds, islands, far peaks, flags ----------
-const rng = (() => { let s = 12345; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })();
+let seed; // set in buildAll, so every build gets the same scenery
+const rng = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const rr = (a, b) => a + rng() * (b - a);
-const mainSamples = course.order.flatMap(st => st.samples);
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.1, fog: true });
-{
+function buildClouds() {
   const N = world.low ? 120 : 260, im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), cloudMat, N), o = new THREE.Object3D();
   for (let i = 0; i < N; i++) {
     const c = mainSamples[Math.floor(rng() * mainSamples.length)], a = rng() * 6.28, d = rr(10, 150);
     o.position.set(c.x + Math.cos(a) * d, c.y - rr(38, 95), c.z + Math.sin(a) * d);
     o.scale.set(rr(10, 30), rr(3, 7), rr(8, 18)); o.rotation.y = rng() * 3; o.updateMatrix(); im.setMatrixAt(i, o.matrix);
   }
-  im.frustumCulled = false; scene.add(im);
+  im.frustumCulled = false; root.add(im);
   // faint distant cloud floor
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0 }));
-  floor.visible = false; scene.add(floor);
-}
-// far peaks poking through the clouds
-{
+  floor.visible = false; root.add(floor);
+  // far peaks poking through the clouds
   const peakMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 });
-  const im = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6), peakMat, 22), o = new THREE.Object3D();
+  const pk = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6), peakMat, 22);
   for (let i = 0; i < 22; i++) {
     const c = mainSamples[Math.floor(rng() * mainSamples.length)], side = rng() < 0.5 ? -1 : 1, h = rr(90, 220), r = rr(40, 90);
-    o.position.set(c.x + side * rr(260, 520), c.y - 120 + h / 2 - 20, c.z + rr(-200, 200)); o.scale.set(r, h, r); o.rotation.y = rng() * 3; o.updateMatrix(); im.setMatrixAt(i, o.matrix);
-    im.setColorAt(i, col.set(0x9a8fd0).lerp(_c1.set(0xffffff), rng() * 0.4));
+    o.position.set(c.x + side * rr(260, 520), c.y - 120 + h / 2 - 20, c.z + rr(-200, 200)); o.scale.set(r, h, r); o.rotation.y = rng() * 3; o.updateMatrix(); pk.setMatrixAt(i, o.matrix);
+    pk.setColorAt(i, col.set(0x9a8fd0).lerp(_c1.set(0xffffff), rng() * 0.4));
   }
-  im.frustumCulled = false; scene.add(im);
+  pk.frustumCulled = false; root.add(pk);
 }
 
 const decoLists = [
@@ -299,19 +342,18 @@ async function buildScenery() {
       const cr = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x9be8ff, emissive: 0x4ab8ff, emissiveIntensity: 1.2, roughness: 0.2 }));
       cr.scale.set(0.8, rr(2, 4.5), 0.8); const a = rng() * 6.28, d = rng() * rad * 0.7; cr.position.set(Math.cos(a) * d, 2, Math.sin(a) * d); cr.rotation.set(rr(-0.3, 0.3), 0, rr(-0.3, 0.3)); g.add(cr);
     }
-    g.position.set(x, y, z); g.rotation.y = rng() * 6; scene.add(g);
+    g.position.set(x, y, z); g.rotation.y = rng() * 6; root.add(g);
     g.userData = { y0: y, ph: rng() * 6 }; islands.push(g);
   }
 }
 const islands = [];
-const flags = [];
 async function buildFlags() {
   const proto = await model('platformer-kit', 'flag');
   cps.forEach((c, i) => {
     if (i === 0) return;
     const f = fit(proto.clone(), 3.6); const hw = c.hw;
     f.position.set(c.x + c.rx * (hw + 0.4), c.y + c.ry * (hw + 0.4), c.z + c.rz * (hw + 0.4)); f.rotation.y = Math.atan2(c.tx, c.tz);
-    scene.add(f); flags.push(f);
+    root.add(f);
   });
 }
 async function buildFinish() {
@@ -320,29 +362,29 @@ async function buildFinish() {
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 12, 14), mat); p.position.set(s * (c.hw - 1), 6, 0); p.castShadow = true; g.add(p); }
   const bar = new THREE.Mesh(new THREE.BoxGeometry(c.hw * 2, 1.2, 1), mat); bar.position.y = 12; g.add(bar);
   const sign = textPlane('FINISH', c.hw * 1.6, { w: 1024, h: 256, bg: 'rgba(20,18,50,.9)', border: '#ffd34d', font: 'bold 150px system-ui' }); sign.position.set(0, 12, 0.55); sign.rotation.y = Math.PI; g.add(sign);
-  g.position.set(c.x, c.y, c.z); g.rotation.y = Math.atan2(c.tx, c.tz); scene.add(g);
+  g.position.set(c.x, c.y, c.z); g.rotation.y = Math.atan2(c.tx, c.tz); root.add(g);
   const star = await model('platformer-kit', 'star'), coin = await model('platformer-kit', 'coin-gold'), stars = [];
   for (let i = 0; i < 5; i++) {
     const s = fit(i % 2 ? coin.clone() : star.clone(), 2.8), a = (i - 2) * 0.55 + 0.0;
-    s.position.set(c.x + c.rx * Math.sin(a) * 9 + c.tx * 10, c.y + 3.2 + Math.cos(a) * 1.2, c.z + c.rz * Math.sin(a) * 9 + c.tz * 10); scene.add(s); stars.push(s);
+    s.position.set(c.x + c.rx * Math.sin(a) * 9 + c.tx * 10, c.y + 3.2 + Math.cos(a) * 1.2, c.z + c.rz * Math.sin(a) * 9 + c.tz * 10); root.add(s); stars.push(s);
   }
   return stars;
 }
 // start gate coins
 async function buildStartCoins() {
   const coin = await model('platformer-kit', 'coin-gold'), out = [], c = course.start;
-  for (let i = 0; i < 6; i++) { const m = fit(coin.clone(), 1.8); const lat = (i - 2.5) * 2.2; m.position.set(c.x + c.rx * lat + c.tx * 8, c.y + 1.6, c.z + c.rz * lat + c.tz * 8); scene.add(m); out.push(m); }
+  for (let i = 0; i < 6; i++) { const m = fit(coin.clone(), 1.8); const lat = (i - 2.5) * 2.2; m.position.set(c.x + c.rx * lat + c.tx * 8, c.y + 1.6, c.z + c.rz * lat + c.tz * 8); root.add(m); out.push(m); }
   return out;
 }
 const spinners = [];
-await buildScenery();
-await buildFlags();
-spinners.push(...await buildFinish(), ...await buildStartCoins());
+await preload([...decoLists.flat(), ['platformer-kit', 'flag'], ['platformer-kit', 'star'], ['platformer-kit', 'coin-gold']]).catch(() => {}); // a missing tree is skipped later
+await buildAll();
 
 // ---------- state ----------
 const st = { active: false, started: false, finished: false, raceT: 0, penalty: 0, gems: 0, falls: 0, hold: 0, cp: 0, lastY: ball.y, prog: 0, fork: 0, promptOn: false, hideT: 0, boostT: 0, kick: 0, squash: 0, hopBuf: 0, mudT: 0, th: 0, rollQ: new THREE.Quaternion() };
 const forkState = course.forks.map(() => ({ done: false }));
 let camYaw = Math.atan2(course.start.tx, course.start.tz), acc = 0, lastSpeed = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const camPos = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3(), ax = new THREE.Vector3(), q1 = new THREE.Quaternion();
 const speedEl = document.getElementById('speed'), linesEl = document.getElementById('lines'), flashEl = document.getElementById('flash'), forkEl = document.getElementById('fork');
 const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
@@ -356,11 +398,12 @@ function hudUpdate() {
 
 function respawn(why) {
   const c = cps[st.cp];
-  st.falls++; st.penalty += 3; st.hold = 0.8;
+  const cost = byLevel(1, 3, 5);
+  st.falls++; st.penalty += cost; st.hold = 0.8;
   Object.assign(ball, ph.newBall(c, 0)); ball.y += 0.5;
   st.lastY = ball.y; camYaw = Math.atan2(c.tx, c.tz); st.kick = 0; st.boostT = 0;
   flashEl.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => flashEl.classList.remove('on')));
-  sfx('splash'); toast(why === 'fall' ? 'Whoops! +3s' : 'Back to checkpoint', { size: 'small', color: '#ffb3c1' });
+  sfx('splash'); toast(why === 'fall' ? `Whoops! +${cost}s` : 'Back to checkpoint', { size: 'small', color: '#ffb3c1' });
   shake(0.4);
 }
 
@@ -388,6 +431,8 @@ world.onUpdate((dt, t) => {
   if (input.pressed('Space')) st.hopBuf = 0.18;
   if (st.finished || !st.started) { dx = dz = 0; st.hopBuf = 0; }
 
+  if (course.bumpers[0].slide) { slideBumpers(course.bumpers, t); placeBumpers(); }
+  if (realGlass !== wantGlass()) setMarble(marbleHex); // the graphics level changed
   evs.length = 0;
   if (st.hold > 0) { st.hold -= dt; }
   else {
@@ -436,7 +481,7 @@ world.onUpdate((dt, t) => {
     const fk = course.forks[fi];
     if (!forkState[fi].done) {
       const near = st.prog > fk.s0 - 130 && st.prog < fk.s1 + 20;
-      if (near !== st.promptOn) { st.promptOn = near; quiz.prompt(near ? questions[fi] : null); if (near) sfx('tick'); }
+      if (near !== st.promptOn) { st.promptOn = near; quiz.prompt(near ? questions[fi] : null, { choices: true, colors: LANE_COL.map(c => '#' + c.toString(16)) }); if (near) sfx('tick'); }
       const g = ball.g;
       if (g && g.fork === fi && g.s - fk.s0 > 52 && g.lane >= 0) resolveFork(fi, g.lane);
     }
@@ -487,11 +532,11 @@ world.onUpdate((dt, t) => {
   look.set(ball.x + fwd.x * 5, ball.y + 0.4 - (ball.g ? 0 : 0), ball.z + fwd.z * 5);
   camera.lookAt(look);
   shakeUpdate(camera, dt);
-  const fov = 62 + clamp((sp - 12) / 22, 0, 1) * 14 + st.kick * 12 + (st.boostT > 0 ? 4 : 0);
+  const fov = calm ? 62 : 62 + clamp((sp - 12) / 22, 0, 1) * 14 + st.kick * 12 + (st.boostT > 0 ? 4 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 6, dt); camera.updateProjectionMatrix(); }
 
   // speed lines + readout
-  linesEl.style.opacity = clamp((sp - 22) / 14, 0, 0.75) + (st.boostT > 0 ? 0.25 : 0);
+  linesEl.style.opacity = calm ? 0 : clamp((sp - 22) / 14, 0, 0.75) + (st.boostT > 0 ? 0.25 : 0);
   speedEl.firstChild.nodeValue = Math.round(sp * 3.6) + ' ';
   hudUpdate();
   lastSpeed = sp;
@@ -531,7 +576,7 @@ function finish() {
 
 // ---------- boot ----------
 window.DBG = {
-  ball, course, ph, world, quiz, questions, st, input, fx, camera,
+  get ball() { return ball; }, get course() { return course; }, get ph() { return ph; }, get questions() { return questions; }, world, quiz, st, input, fx, camera,
   tp(s) { const c = mainSamples.find(x => x.s >= s) ?? mainSamples[0]; Object.assign(ball, ph.newBall(c, 8)); st.lastY = ball.y; st.prog = c.s; return c; },
   skipToFork(f = 0) { return this.tp(course.forks[f].s0 - 20); },
 };
@@ -549,9 +594,15 @@ const picked = await showIntro({
   pickers: [{ game: 'marble', slot: 'color', label: 'Choose your marble', options: MARBLES.map(([id, name]) => ({ id, name, color: `radial-gradient(circle at 35% 30%, #fff, #${id} 45%, #${id}99)` })) }],
   title: 'Marble Rush', color: '#ee9ca7', music: 'adventure',
   tagline: 'Roll your glass marble down the sky course. Pick the lane with the right answer!',
-  howto: ['Roll through glittering gems and past checkpoint flags', 'The track splits at <b>forks</b>: read the question, then roll under the arch with the right answer', 'Right lane = <b>boost pad</b> and a gem shower. Wrong lane = mud and bumpers', 'Fall off? You restart at the last checkpoint with a 3 second penalty'],
+  howto: ['Roll through glittering gems and past checkpoint flags', 'The track splits at <b>forks</b>: read the question, then roll under the arch with the right answer', 'Right lane = <b>boost pad</b> and a gem shower. Wrong lane = mud and bumpers', 'Fall off? You restart at the last checkpoint with a small time penalty'],
+  levels: {
+    easy: 'A gentler track with rails on the narrow parts. A fall costs only 1 second.',
+    medium: 'The classic course. A fall costs 3 seconds.',
+    hard: 'Tighter track, and the bumpers slide side to side in their slots. A fall costs 5 seconds.',
+  },
   controls: ['<b>WASD</b> / arrows: push the marble (relative to the camera)', '<b>Space</b>: small hop', 'Touch: joystick + HOP button'],
 });
+if (getLevel() !== builtLevel || quiz.set !== builtSet) { await buildAll(); st.lastY = ball.y; }
 setMarble(picked.color);
 intro = false;
 camYaw = Math.atan2(course.start.tx, course.start.tz);

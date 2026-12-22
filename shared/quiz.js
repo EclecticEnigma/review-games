@@ -1,8 +1,8 @@
 // Question bank + all shared screens: intro card, question pop-up, in-world prompt banner, HUD, results.
 import sample from './sample-questions.js';
 import { sfx, unlockAudio, music, setMuted, isMuted, GENRES, getGenre, setGenre, genreName } from './audio.js';
-import { el, GFX, GFX_KEY } from './engine.js';
-import { room, onMeta, lobbyBox, startRoom, report, mirrorHud, shareSet, scoreboard, podium } from './room.js';
+import { el, clamp, GFX, GFX_KEY } from './engine.js';
+import { GAME, room, onMeta, lobbyBox, startRoom, report, mirrorHud, shareSet, scoreboard, podium } from './room.js';
 
 const css = document.createElement('link');
 css.rel = 'stylesheet'; css.href = new URL('./ui.css', import.meta.url).href;
@@ -16,6 +16,27 @@ export function loadSet() {
   return s?.questions?.length ? s : sample;
 }
 
+// ---------- Easy / Medium / Hard ----------
+// Medium is always the original game. Read it after the start screen closes (byLevel), never while the file loads.
+// Order: ?level=hard in the URL, else the last pick for this game. In a class room the host's level applies to everyone.
+export const LEVELS = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
+const LEVEL_KEY = `rg-diff-${GAME}`; // not rg-level: old versions saved the graphics level there
+const okLevel = v => (LEVELS.some(([id]) => id === v) ? v : null);
+let level = okLevel(new URLSearchParams(location.search).get('level'));
+if (!level) { try { level = okLevel(localStorage.getItem(LEVEL_KEY)); } catch {} }
+level ??= 'medium';
+export const getLevel = () => level;
+export function setLevel(v, save = true) { level = okLevel(v) ?? 'medium'; if (save) { try { localStorage.setItem(LEVEL_KEY, level); } catch {} } return level; }
+export const levelName = () => LEVELS.find(([id]) => id === level)[1];
+/** byLevel(easy, medium, hard) -> the value for the picked level. */
+export const byLevel = (easy, medium, hard) => ({ easy, medium, hard })[level];
+
+/** Questions may carry level 1-3 (none = 2). Easy asks 1-2, Hard asks 2-3; under 8 matches the whole set is used. */
+export function levelPool(questions) {
+  const fits = questions.filter(q => { const l = q.level ?? 2; return byLevel(l <= 2, true, l >= 2); });
+  return fits.length >= 8 ? fits : questions;
+}
+
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /**
@@ -23,12 +44,13 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
  *   quiz.next()                 -> { q, choices[], answer } with shuffled choices (missed questions come back sooner)
  *   quiz.ask({ title, reward }) -> Promise<{ correct, question }>  pop-up, pauses world while open
  *   quiz.record(question, ok)   -> log an answer given in the 3D world (gates, lanes, rings)
- *   quiz.prompt(question|null)  -> show/hide the question banner at the top for in-world answering
+ *   quiz.prompt(question|null, { choices, colors }) -> show/hide the question banner at the top for in-world answering.
+ *                                  choices: true also lists question.choices as chips; colors[i] is the CSS colour of choice i's lane, ring or road
  *   quiz.stats                  -> { correct, wrong, streak, best }
  */
 export function createQuiz(world) {
   let set = loadSet();
-  let deck = [], retry = [];
+  let deck = [], retry = [], deckLevel = level;
   // Multiplayer: the host shares its question set; joiners swap to it.
   shareSet(() => ({ name: set.name, questions: set.questions }));
   onMeta(m => { if (!room.host && m.set?.questions?.length && quiz.set !== m.set) { set = quiz.set = m.set; deck = []; retry = []; } });
@@ -37,9 +59,11 @@ export function createQuiz(world) {
     set, stats,
     next() {
       let src;
-      if (retry.length && Math.random() < 0.35) src = retry.shift();
-      else { if (!deck.length) deck = shuffle([...set.questions]); src = deck.pop(); }
-      const order = shuffle(src.choices.map((c, i) => i));
+      if (deckLevel !== level) { deck = []; deckLevel = level; }
+      if (retry.length && Math.random() < byLevel(0.5, 0.35, 0.35)) src = retry.shift();
+      else { if (!deck.length) deck = shuffle([...levelPool(set.questions)]); src = deck.pop(); }
+      let order = shuffle(src.choices.map((c, i) => i));
+      if (level === 'easy' && order.length > 2) { const drop = order.find(i => i !== src.answer); order = order.filter(i => i !== drop); } // Easy: one wrong choice fewer
       return { src, q: src.q, choices: order.map(i => src.choices[i]), answer: order.indexOf(src.answer) };
     },
     record(question, ok) {
@@ -52,9 +76,11 @@ export function createQuiz(world) {
       return new Promise(resolve => {
         const qq = question ?? quiz.next();
         if (world) world.paused = true;
-        const ov = el('div', 'rg-overlay');
+        const ov = el('div', 'rg-overlay'), before = document.activeElement;
         const card = el('div', 'rg-qcard rg-pop');
+        card.tabIndex = -1; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'rg-qtext');
         card.append(el('div', 'rg-qtitle', title), el('div', 'rg-qtext', esc(qq.q)));
+        card.children[1].id = 'rg-qtext';
         if (reward) card.append(el('div', 'rg-qreward', reward));
         const grid = el('div', 'rg-choices' + (qq.choices.length === 2 ? ' two' : ''));
         const btns = qq.choices.map((c, i) => {
@@ -62,6 +88,7 @@ export function createQuiz(world) {
           b.onclick = () => choose(i); grid.append(b); return b;
         });
         card.append(grid); ov.append(card); document.body.append(ov);
+        card.focus({ preventScroll: true }); // the card, not a button: Space is held in many games and would answer
         const onKey = e => { const n = parseInt(e.key); if (n >= 1 && n <= btns.length) choose(n - 1); };
         addEventListener('keydown', onKey);
         let done = false;
@@ -70,16 +97,20 @@ export function createQuiz(world) {
           const ok = i === qq.answer;
           quiz.record(qq, ok); sfx(ok ? 'correct' : 'wrong');
           btns.forEach((b, j) => { b.disabled = true; if (j === qq.answer) b.classList.add('right'); else if (j === i) b.classList.add('wrong'); });
-          card.append(el('div', 'rg-feedback ' + (ok ? 'ok' : 'no'), ok ? pickPraise() : `The answer: <b>${esc(qq.choices[qq.answer])}</b>`));
-          setTimeout(() => { ov.classList.add('out'); setTimeout(() => { ov.remove(); if (world) world.paused = false; resolve({ correct: ok, question: qq }); }, 200); }, ok ? 700 : 1700);
+          const ans = String(qq.choices[qq.answer]), fb = el('div', 'rg-feedback ' + (ok ? 'ok' : 'no'), ok ? pickPraise() : `The answer: <b>${esc(ans)}</b>`);
+          fb.setAttribute('role', 'status'); card.append(fb); fb.scrollIntoView({ block: 'nearest' });
+          setTimeout(() => { ov.classList.add('out'); setTimeout(() => { ov.remove(); before?.focus?.({ preventScroll: true }); if (world) world.paused = false; resolve({ correct: ok, question: qq }); }, 200); }, ok ? 700 : clamp(1400 + ans.length * 55, 1700, 6000)); // a longer answer stays up longer
         }
       });
     },
-    prompt(question) {
+    prompt(question, { choices = false, colors = [] } = {}) {
       let b = document.querySelector('.rg-prompt');
       if (!question) { b?.classList.remove('show'); return; }
       if (!b) { b = el('div', 'rg-prompt'); document.body.append(b); }
-      b.innerHTML = esc(question.q);
+      b.innerHTML = esc(question.q) + (choices ? `<div class="rg-pchips" style="--n:${question.choices.length}">${question.choices.map((c, i) => `<span style="--c:${colors[i] ?? '#fff'}">${esc(c)}</span>`).join('')}</div>` : '');
+      b.classList.toggle('chips', choices);
+      const pills = document.querySelector('.rg-hud'); // phones: sit under the buttons and score pills
+      b.style.setProperty('--under', `${Math.max(62, pills?.getBoundingClientRect().bottom ?? 0) + 6}px`);
       b.classList.add('show');
     },
   };
@@ -112,24 +143,41 @@ export function ride(game, slot, ids) {
 /**
  * Title card. showIntro({ title, tagline, howto: ['…'], controls: ['…'], music: 'race', pickers }) resolves when Start is pressed,
  * with the picker choices { slot: id }. pickers: [{ game, slot, label, options: [{ id, name, img?: () => Promise<url>, color? }] }].
+ * levels: { easy, medium, hard } one short line each, shown under the level buttons. The pick is choice.level (and byLevel()).
  * A choice is saved per browser at once; the game swaps its model after Start if it differs from what it loaded.
  */
-export function showIntro({ title, tagline = '', howto = [], controls = [], music: style, color = '#ffb020', pickers = [] }) {
+export function showIntro({ title, tagline = '', howto = [], controls = [], music: style, color = '#ffb020', pickers = [], levels = {} }) {
   return new Promise(resolve => {
     const set = loadSet();
     const ov = el('div', 'rg-overlay rg-intro');
     ov.innerHTML = `<div class="rg-introcard rg-pop" style="--accent:${color}">
-      <div class="rg-gametitle">${title}</div><div class="rg-tagline">${tagline}</div>
+      <div class="rg-ihead"><div><div class="rg-gametitle">${title}</div><div class="rg-tagline">${tagline}</div>
+      <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div></div>
+      <div class="rg-opts">${[['lobby', 'Play together'], ['gfx', 'Graphics'], ['music', 'Music']].map(([id, name]) => `<button type="button" data-p="${id}" aria-expanded="false">${name}<small></small></button>`).join('')}</div></div>
+      <div class="rg-ibody"><div>
+      <div class="rg-lobbyslot" data-p="lobby" hidden></div>
+      <div class="rg-gfx" data-p="gfx" hidden><h3>Graphics</h3>${GFX.map(([n, name]) => `<button type="button" data-n="${n}">${name}</button>`).join('')}<p>Pick Standard if the game feels slow.</p></div>
+      <div class="rg-gfx rg-music" data-p="music" hidden><h3>Music</h3>${GENRES.map(([id, name]) => `<button type="button" data-g="${id}">${name}</button>`).join('')}</div>
       <div class="rg-cols"><div><h3>How to play</h3><ul>${howto.map(h => `<li>${h}</li>`).join('')}</ul></div>
-      <div><h3>Controls</h3><ul>${controls.map(h => `<li>${h}</li>`).join('')}</ul></div></div>
-      <div class="rg-picks"></div>
-      <div class="rg-gfx">Graphics: ${GFX.map(([n, name]) => `<button type="button" data-n="${n}">${name}</button>`).join('')}</div>
-      <div class="rg-gfx rg-music">Music: ${GENRES.map(([id, name]) => `<button type="button" data-g="${id}">${name}</button>`).join('')}</div>
-      <div class="rg-lobbyslot"></div>
-      <div class="rg-setname">Questions: <b>${esc(set.name)}</b> (${set.questions.length})</div>
-      <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div>`;
+      <div><h3>Controls</h3><ul>${controls.map(h => `<li>${h}</li>`).join('')}</ul></div></div></div>
+      <div class="rg-picks"></div></div>
+      <div class="rg-ifoot"><div class="rg-levels" role="group" aria-label="Level">${LEVELS.map(([id, name]) => `<button type="button" data-l="${id}">${name}</button>`).join('')}<p aria-live="polite"></p></div>
+      <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go">Start</button></div></div></div>`;
     document.body.append(ov);
     const choice = {};
+    // Play together, Graphics and Music open in place of How to play, so the card never grows.
+    const opts = [...ov.querySelectorAll('.rg-opts button')], body = ov.querySelector('.rg-ibody');
+    const openPanel = id => {
+      opts.forEach(b => b.setAttribute('aria-expanded', b.dataset.p === id));
+      body.querySelectorAll('[data-p]').forEach(p => { p.hidden = p.dataset.p !== id; });
+      body.querySelector('.rg-cols').hidden = !!id; body.scrollTop = 0;
+    };
+    opts.forEach(b => b.onclick = () => { sfx('click'); b.blur(); openPanel(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.p); });
+    const optNote = (id, text) => { opts.find(b => b.dataset.p === id).lastElementChild.textContent = text; };
+    const lvBtns = [...ov.querySelectorAll('.rg-levels button')], lvNote = ov.querySelector('.rg-levels p');
+    const markLevel = () => { lvBtns.forEach(b => { b.classList.toggle('on', b.dataset.l === level); b.setAttribute('aria-pressed', b.dataset.l === level); }); lvNote.innerHTML = levels[level] ?? ''; };
+    lvBtns.forEach(b => b.onclick = () => { setLevel(b.dataset.l); sfx('click'); b.blur(); markLevel(); });
+    markLevel();
     for (const p of pickers) {
       const ids = p.options.map(o => o.id);
       choice[p.slot] = ride(p.game, p.slot, ids);
@@ -151,8 +199,8 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
     // Graphics: Standard is the floor (runs on the classroom ThinkPads); High adds glow, Max adds sharpness + soft shading.
     let cur = null; try { cur = +localStorage.getItem(GFX_KEY); } catch {}
     if (!GFX.some(([n]) => n === cur)) cur = GFX[0][0];
-    const gfxBtns = [...ov.querySelectorAll('.rg-gfx button')];
-    const markGfx = () => gfxBtns.forEach(b => b.classList.toggle('on', +b.dataset.n === cur));
+    const gfxBtns = [...ov.querySelectorAll('.rg-gfx [data-n]')];
+    const markGfx = () => { gfxBtns.forEach(b => { b.classList.toggle('on', +b.dataset.n === cur); b.setAttribute('aria-pressed', +b.dataset.n === cur); }); optNote('gfx', GFX.find(([n]) => n === cur)[1]); };
     gfxBtns.forEach(b => b.onclick = () => {
       cur = +b.dataset.n; sfx('click'); b.blur(); markGfx();
       try { localStorage.setItem(GFX_KEY, cur); } catch {}
@@ -161,7 +209,7 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
     markGfx();
     // Music: a click saves the genre for every game and plays a preview.
     const musBtns = [...ov.querySelectorAll('.rg-music button')];
-    const markMus = () => musBtns.forEach(b => b.classList.toggle('on', b.dataset.g === getGenre()));
+    const markMus = () => { musBtns.forEach(b => { b.classList.toggle('on', b.dataset.g === getGenre()); b.setAttribute('aria-pressed', b.dataset.g === getGenre()); }); optNote('music', genreName()); };
     musBtns.forEach(b => b.onclick = () => {
       unlockAudio(); setGenre(b.dataset.g); b.blur(); markMus();
       if (style) music.start(style);
@@ -170,17 +218,22 @@ export function showIntro({ title, tagline = '', howto = [], controls = [], musi
     let lstate = 'idle', started = false;
     const lb = lobbyBox({ onGo: () => go(true), onState: st => {
       lstate = st; const b = ov.querySelector('.go');
+      if (st !== 'idle') { openPanel('lobby'); optNote('lobby', room.code); }
       b.style.display = st === 'joined' ? 'none' : '';
       b.textContent = st === 'host' ? 'Start for everyone' : 'Start';
+      lvBtns.forEach(x => { x.disabled = st === 'joined'; }); if (st === 'joined') { lvBtns.forEach(x => x.classList.remove('on')); lvNote.textContent = 'The host picks the level.'; } else markLevel();
       const sn = ov.querySelector('.rg-setname b'); if (st === 'joined' && sn) sn.textContent = 'from the host';
     } });
     ov.querySelector('.rg-lobbyslot').append(lb.el);
+    if (new URLSearchParams(location.search).get('room')) openPanel('lobby'); // came with a class code
     const go = fromRoom => {
       if (started || (lstate === 'joined' && fromRoom !== true)) return;
-      if (lstate === 'host' && fromRoom !== true) { startRoom(); return; } // the room's start event calls go(true) for everyone
-      started = true; if (room.active) scoreboard();
+      if (lstate === 'host' && fromRoom !== true) { startRoom({ level }); return; } // the room's start event calls go(true) for everyone
+      started = true; if (room.active) { if (!room.host) setLevel(room.meta?.level, false); scoreboard(); }
+      choice.level = level;
       unlockAudio(); sfx('click'); if (style) music.start(style); ov.classList.add('out'); setTimeout(() => ov.remove(), 250); removeEventListener('keydown', onKey); resolve(choice); };
-    const onKey = e => { if (e.target.matches?.('input')) return; if (e.code === 'Enter' || e.code === 'Space') go(); };
+    // A focused button or box keeps its own keys.
+    const onKey = e => { if (e.target.matches?.('input, button, a')) return; if (e.code === 'Enter' || e.code === 'Space') go(); };
     ov.querySelector('.go').onclick = go; addEventListener('keydown', onKey);
     addTopBar();
   });
@@ -195,7 +248,7 @@ export function showResults({ title = 'Finished!', score = null, stats, lines = 
   ov.innerHTML = `<div class="rg-introcard rg-pop results"><div class="rg-gametitle">${title}</div>
     <div class="rg-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M12 2l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 18l-6.4 3.6L7 14.5 1.7 9.5l7.2-.9z"/></svg></span>`).join('')}</div>
     ${score != null ? `<div class="rg-bigscore">${score.toLocaleString()}</div>` : ''}
-    ${lines.map(l => `<div class="rg-line">${l}</div>`).join('')}
+    ${[`Level: ${levelName()}`, ...lines].map(l => `<div class="rg-line">${l}</div>`).join('')}
     <div class="rg-statrow"><div><b>${stats.correct}/${total}</b>correct</div><div><b>${pct}%</b>accuracy</div><div><b>${stats.best}</b>best streak</div></div>
     <div class="rg-row"><a class="rg-btn ghost" href="../../index.html">← All games</a><button class="rg-btn go" onclick="location.reload()">Play again</button></div></div>`;
   document.body.append(ov);
@@ -221,6 +274,7 @@ export function hud(id, html) {
 export function toast(text, { size = 'big', ms = 1200, color } = {}) {
   const t = el('div', `rg-toast ${size}`, text);
   if (color) t.style.color = color;
+  t.style.animationDuration = `${ms}ms`; // the fade lasts as long as the message is asked to stay
   document.body.append(t); setTimeout(() => t.remove(), ms);
 }
 

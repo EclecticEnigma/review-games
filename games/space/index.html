@@ -19,9 +19,14 @@
   #boss b { font-size: 13px; letter-spacing: .25em; color: #ff8a9a; text-shadow: 0 0 10px #f03; }
   #boss div { height: 16px; border-radius: 8px; background: rgba(8,10,30,.8); border: 1px solid rgba(255,255,255,.25); overflow: hidden; margin-top: 4px; }
   #boss i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff2d55, #ff9a4d); transition: width .12s; }
+  #boss.gates div { position: relative; }
+  #boss.gates div::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 24.6%, #fff 24.6% 25.4%, transparent 25.4% 49.6%, #fff 49.6% 50.4%, transparent 50.4%); }
+  #boss.shield i { background: linear-gradient(90deg, #3a8bff, #7be0ff); }
+  #boss.shield b { color: #7be0ff; text-shadow: 0 0 10px #08f; } #boss.shield b::after { content: ' · SHIELD UP'; }
   #vig { position: fixed; inset: 0; z-index: 9; pointer-events: none; opacity: 0; box-shadow: inset 0 0 160px 40px #ff1030; transition: opacity .35s; }
   #flash { position: fixed; inset: 0; z-index: 9; pointer-events: none; opacity: 0; background: #fff; transition: opacity .6s; }
-  @media (max-width: 700px) { #bars { left: 50%; transform: translateX(-50%); bottom: auto; top: 118px; width: 200px; } #powers { bottom: 150px; } }
+  @media (max-width: 700px) { #bars { left: 50%; transform: translateX(-50%); bottom: auto; top: 118px; width: 200px; } #powers { bottom: 164px; }
+    #boss { top: 172px; bottom: auto; width: 74vw; } } /* the joystick and BOMB own the bottom */
 </style>
 </head>
 <body>

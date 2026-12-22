@@ -1,10 +1,11 @@
 // Cannon Cove: 3D pirate ship battle. Sail, fire broadsides, answer questions to RELOAD (full ammo + special shot) and open treasure.
-import { THREE, createWorld, model, fit, createInput, createParticles, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
-import { createQuiz, showIntro, showResults, hud, toast, ride } from '../../shared/quiz.js';
+import { THREE, createWorld, model, preload, fit, createInput, createParticles, damp, clamp, rand, pick, follow, shake, shakeUpdate, thumb } from '../../shared/engine.js';
+import { createQuiz, showIntro, showResults, hud, toast, ride, byLevel, getLevel } from '../../shared/quiz.js';
 import { sfx } from '../../shared/audio.js';
 
 const $ = id => document.getElementById(id);
-const MAXAMMO = 12, MAXHULL = 12, ARENA = 265, HS = 40, G = 22;
+let MAXHULL = 12; // the level can change it, with TYPES and WAVES below: see setDifficulty
+const MAXAMMO = 12, ARENA = 265, HS = 40, G = 22;
 const SUN = new THREE.Vector3(0.45, 0.3, 0.85).normalize();       // visual sun direction
 const SUNLIGHT = new THREE.Vector3(0.45, 0.55, 0.8).normalize();  // shadow light direction (a bit higher)
 
@@ -190,6 +191,9 @@ async function buildIsland(isl, idx) {
 }
 
 async function buildScenery() {
+  // Fetch every model at once; the awaits below then find them ready.
+  await preload(['palm-bend', 'palm-detailed-bend', 'palm-detailed-straight', 'palm-straight', 'rocks-a', 'rocks-b', 'rocks-c', 'rocks-sand-a', 'rocks-sand-b', 'rocks-sand-c', 'tower-complete-small', 'barrel', 'crate',
+    'chest', 'cannon', 'crate-bottles', 'structure-platform-dock', 'boat-row-small', 'flag-pirate-high-pennant', 'ship-wreck'].map(n => ['pirate-kit', n]));
   for (let i = 0; i < ISLANDS.length; i++) await buildIsland(ISLANDS[i], i);
   // wrecks: decorative half-sunk ships
   for (const [x, z, ry] of [[75, 115, 1], [-130, 20, 2.2], [-40, -105, 4]]) {
@@ -230,13 +234,25 @@ const TYPES = {
   ghostling: { kit: 'pirate-kit', model: 'ship-small', len: 9.5, hp: 3, speed: 10, turn: 1.1, range: 34, cd: 4, balls: 1, gold: 50, spread: 3.5, name: 'Phantom', ghost: true },
   boss: { kit: 'pirate-kit', model: 'ship-ghost', len: 24, hp: 32, speed: 6.5, turn: 0.55, range: 44, cd: 3.2, balls: 5, gold: 600, spread: 3, name: 'THE DREAD GHOST', ghost: true, boss: true },
 };
-const WAVES = [
+let WAVES = [
   ['sloop', 'sloop'],
   ['sloop', 'brig', 'brig'],
   ['brig', 'frigate', 'frigate'],
   ['frigate', 'frigate', 'galleon', 'brig'],
   ['boss'],
 ];
+/** Runs once, right after the start screen. Medium leaves everything as written above. */
+function setDifficulty() {
+  if (getLevel() === 'medium') return;
+  const [hp, cd, spread] = byLevel([0.75, 1.4, 1.5], [1, 1, 1], [1.25, 0.8, 0.75]);
+  for (const d of Object.values(TYPES)) { d.hp = Math.ceil(d.hp * hp); d.cd *= cd; d.spread *= spread; }
+  TYPES.ghostling.fades = getLevel() === 'hard';
+  MAXHULL = byLevel(16, 12, 10);
+  WAVES = byLevel(
+    [['sloop'], ['sloop', 'sloop'], ['sloop', 'brig'], ['brig', 'frigate'], ['boss']],
+    WAVES,
+    [['sloop', 'brig'], ['brig', 'brig', 'ghostling'], ['frigate', 'frigate', 'ghostling'], ['galleon', 'galleon', 'frigate', 'ghostling'], ['boss']]);
+}
 function ghostify(o) {
   o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.82; m.material.emissive = new THREE.Color(0x2fe0c0); m.material.emissiveIntensity = 0.45; m.material.color.multiplyScalar(0.8); } });
 }
@@ -331,7 +347,7 @@ function muzzleFx(p, big = 1) {
 function targetFor(side) {
   const beam = player.heading + side * Math.PI / 2; let best = null, bd = 0.62;
   for (const e of enemies) {
-    if (e.sinking) continue;
+    if (e.sinking || e.faded) continue; // no auto-aim at a Phantom you cannot see
     const dx = e.pos.x - player.pos.x, dz = e.pos.z - player.pos.z, dist = Math.hypot(dx, dz);
     if (dist > 72) continue;
     const df = Math.abs(angdiff(Math.atan2(dx, dz), beam));
@@ -364,6 +380,7 @@ function fireSide(side) {
   }
 }
 function enemyFire(e, side) {
+  e.seenT = 4; // firing gives a faded Phantom away
   const n = e.def.balls, aim = player.pos.clone().addScaledVector(player.vel, 0.9), dmg = e.def.boss ? 2 : 1;
   sfx('shoot');
   for (let k = 0; k < n; k++) {
@@ -396,7 +413,7 @@ function updateBalls(dt, t) {
 }
 
 function hitEnemy(e, b) {
-  hits++; e.hp -= b.dmg; e.kick = 1; e.bar.draw(Math.max(0, e.hp / e.def.hp));
+  hits++; e.hp -= b.dmg; e.kick = 1; e.seenT = 4; e.bar.draw(Math.max(0, e.hp / e.def.hp));
   if (b.type === 'fire') e.burn = 5;
   const p = b.m.position.clone(); explosion(p, b.type === 'chain' ? 1.2 : 0.7); sfx('hit'); shake(0.25 + 0.1 * b.dmg);
   if (e.hp <= 0) sink(e);
@@ -434,12 +451,15 @@ async function spawnEnemy(typeId, delay = 0) {
   let x, z, tries = 0;
   do { const a = rand(0, 6.28), r = rand(110, 150); x = player.pos.x + Math.sin(a) * r; z = player.pos.z + Math.cos(a) * r; const d = Math.hypot(x, z); if (d > ARENA - 10) { x *= (ARENA - 10) / d; z *= (ARENA - 10) / d; } } while (!clearOfIslands(x, z, 22) && ++tries < 25);
   s.pos.set(x, 0, z); s.heading = Math.atan2(player.pos.x - x, player.pos.z - z); s.speed = def.speed * 0.5;
-  Object.assign(s, { def, hp: def.hp, cool: rand(2, 4) + delay, burn: 0, bar: makeBar(def.boss), side: 1, wanderT: 0 });
+  Object.assign(s, { def, hp: def.hp, cool: rand(2, 4) + delay, burn: 0, bar: makeBar(def.boss), side: 1, wanderT: 0, seenT: 0, faded: false });
+  if (def.fades) s.hullMesh.traverse(m => { if (m.isMesh) m.material.opacity = 0.1; });
   s.bar.draw(1); s.root.visible = false;
   enemies.push(s); spawning--;
   after(0.01, () => { s.root.visible = true; });
+  if (def.fades && !phantomTold) { phantomTold = true; after(1.2, () => toast('Phantom! Check the map', { size: 'small', color: '#9ffff0', ms: 2600 })); }
   if (def.boss) { toast('THE DREAD GHOST', { size: 'huge', ms: 1800, color: '#9ffff0' }); sfx('lose'); shake(1); }
 }
+let phantomTold = false;
 function updateEnemy(e, dt, t) {
   const def = e.def;
   if (e.sinking) {
@@ -485,7 +505,13 @@ function updateEnemy(e, dt, t) {
   if (def.boss && !bossSummoned && e.hp < def.hp * 0.5) { bossSummoned = true; toast('Phantoms rise!', { size: 'big', color: '#9ffff0' }); sfx('power'); spawnEnemy('ghostling'); spawnEnemy('ghostling'); }
   placeShip(e, t, dt);
   e.bar.spr.position.set(e.pos.x, e.root.position.y + e.len * 0.55 + 3, e.pos.z);
-  e.bar.spr.visible = dist < 140;
+  if (def.fades) {
+    e.seenT -= dt; e.faded = dist > 45 && e.seenT <= 0;
+    const op = damp(e.opacity ?? 0.1, e.faded ? 0.1 : 0.82, 3, dt); e.opacity = op;
+    e.hullMesh.traverse(m => { if (m.isMesh) { m.material.opacity = op; m.castShadow = !e.faded; } });
+    if (e.faded && Math.random() < dt * 7) fx.burst(e.root.position.clone().setY(e.root.position.y + rand(1, 4)), { color: 0x6fffe0, count: 1, speed: 1, size: 0.6, life: 1.2, gravity: -0.5 }); // faint mist, so it is hard to see but never impossible
+  }
+  e.bar.spr.visible = dist < 140 && !e.faded;
 }
 
 // ---------- Player ----------
@@ -525,7 +551,7 @@ async function reload() {
   if (r.correct) {
     ammo = MAXAMMO; special = pick(SPECIALS); updateAmmo(); updateSpecial(); sfx('power'); shake(0.3);
     toast(`${special.name} loaded!`, { color: special.color }); fx.burst(player.root.position.clone().setY(4), { color: 0xffd34d, count: 60, speed: 9 });
-  } else { ammo = Math.min(MAXAMMO, ammo + 3); updateAmmo(); toast('Only 3 cannonballs…', { size: 'small', color: '#ffb3b3' }); }
+  } else { const n = byLevel(6, 3, 3); ammo = Math.min(MAXAMMO, ammo + n); updateAmmo(); toast(`Only ${n} cannonballs…`, { size: 'small', color: '#ffb3b3' }); }
 }
 async function openPickup(pk) {
   asking = true; sfx('coin');
@@ -701,7 +727,7 @@ async function boot() {
   player = await makeShip({ kit: 'pirate-kit', model: shipId, len: 13 }, false);
   Object.assign(player, { bumpCd: 0, wakeT: 0, edge: false });
   player.pos.set(0, 0, 0); placeShip(player, 0, 1);
-  window.DBG = { player, enemies, balls, pickups, ISLANDS, world, waveH, fireSide, reload, startWave, spawnEnemy, get state() { return state; }, set hull(v) { hull = v; }, get hull() { return hull; }, set ammo(v) { ammo = v; updateAmmo(); }, get gold() { return gold; }, skipWave() { enemies.forEach(sink); } };
+  window.DBG = { TYPES, get WAVES() { return WAVES; }, get MAXHULL() { return MAXHULL; }, get ammo() { return ammo; }, enemyFire, player, enemies, balls, pickups, ISLANDS, world, waveH, fireSide, reload, startWave, spawnEnemy, get state() { return state; }, set hull(v) { hull = v; }, get hull() { return hull; }, set ammo(v) { ammo = v; updateAmmo(); }, get gold() { return gold; }, skipWave() { enemies.forEach(sink); } };
   await buildScenery();
   updateAmmo();
   document.querySelector('.rg-loading').remove();
@@ -710,6 +736,7 @@ async function boot() {
     pickers: [{ game: 'pirate', slot: 'ship', label: 'Choose your ship (looks only)', options: SHIPS.map(([id, name]) => ({ id, name, img: () => thumb('pirate-kit', id, { yaw: 2.2, pitch: 0.35, dist: 1.7 }) })) }],
     title: 'Cannon Cove', tagline: 'Sink the pirate fleet. Answer to reload!', music: 'battle', color: '#ff9f5d',
     howto: ['Sail your galleon and fire <b>broadsides</b> at enemy ships', 'When you run low, <b>RELOAD</b>: answer right for full ammo + a <b>special shot</b> (chain, fire, triple)', 'Sail into <b>chests</b> and <b>barrels</b> for gold and repairs', 'Survive 5 waves, then sink the <b>Ghost Ship</b>'],
+    levels: { easy: 'Stronger hull, weaker enemies and more time between shots.', medium: 'The classic battle.', hard: 'Tougher fleets. Phantoms fade when far away: find them on the map.' },
     controls: ['<b>W S / ↑ ↓</b> sail · <b>A D / ← →</b> steer', '<b>Space</b> fire at the nearest ship · <b>Q / E</b> fire left / right', '<b>R</b> reload (question) · <b>1-4</b> answer', 'Or click the on-screen buttons'],
   });
   if (picked.ship !== shipId) {
@@ -717,6 +744,7 @@ async function boot() {
     const h = fit(await model('pirate-kit', picked.ship), 13, 'z'); h.position.y = -0.9;
     player.tilt.remove(player.hullMesh); player.tilt.add(h); player.hullMesh = h; shipId = picked.ship;
   }
+  setDifficulty();
   intro = false; state = 'play'; camH = player.heading;
   hull = MAXHULL; startWave(0);
 }
